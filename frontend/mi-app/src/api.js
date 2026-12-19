@@ -30,7 +30,7 @@ export const traduccionesApi = {
 
 export const librosApi = {
   list: (config) => getData(api.get('/libros', config)),
-  listPaginated: (params) => getData(api.get('/libros/paginados', { params })),
+  listPaginated: (params, config) => getData(api.get('/libros/paginados', { ...config, params })),
   findById: (id) => getData(api.get(`/libros/${id}`)),
   create: (libro) => getData(api.post('/libros', libro)),
   update: (id, libro) => getData(api.put(`/libros/${id}`, libro)),
@@ -39,7 +39,9 @@ export const librosApi = {
 
 export const librosUsuarioApi = {
   list: (config) => getData(api.get('/libros-usuario', config)),
-  listPaginated: (params) => getData(api.get('/libros-usuario/paginados', { params })),
+  listPaginated: (params, config) => getData(
+    api.get('/libros-usuario/paginados', { ...config, params }),
+  ),
   findById: (id) => getData(api.get(`/libros-usuario/${id}`)),
   create: (libroUsuario) => getData(api.post('/libros-usuario', libroUsuario)),
   update: (id, libroUsuario) => getData(api.put(`/libros-usuario/${id}`, libroUsuario)),

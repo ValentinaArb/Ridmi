@@ -103,7 +103,8 @@ export class UsuarioService {
                         id: String(registro.libro._id),
                         nombre: registro.libro.nombre,
                         autora: registro.libro.autora,
-                        genero: registro.libro.genero
+                        genero: registro.libro.genero,
+                        imagen: registro.libro.imagen
                     },
                     estado: registro.estado,
                     loTengo: registro.loTengo === true,

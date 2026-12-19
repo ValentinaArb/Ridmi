@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { usuariosApi } from './api.js'
 import { deduplicateReadingEntries, getGenres } from './bookUtils.js'
 import { useTranslatedTexts } from './useTranslatedTexts.js'
+import BookCover from './BookCover.jsx'
 
 const estadosLectura = {
   pendiente: 'Quiere leer',
@@ -201,14 +202,7 @@ function Community({ usuarioActual, initialProfileId = '' }) {
         <div className="reading-grid">
           {libros.map((registro, index) => (
             <article className="reading-card" key={`${registro.id}-${mostrarDetallesLectura ? 'lectura' : 'tenencia'}`}>
-              <div
-                className={`mini-cover ${index % 2 === 0 ? 'cover-terracotta' : 'cover-sage'}`}
-                aria-hidden="true"
-              >
-                <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                <span className="cover-title">{traducir(registro.libro.nombre)}</span>
-                <span className="cover-author">{registro.libro.autora}</span>
-              </div>
+              <BookCover index={index} libro={registro.libro} />
               <div className="reading-info">
                 <span className="card-kicker">
                   {mostrarDetallesLectura ? estadosLectura[registro.estado] : 'Lo tiene'}

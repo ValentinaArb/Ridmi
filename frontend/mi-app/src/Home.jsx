@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { librosApi, librosUsuarioApi } from './api.js'
+import BookCover from './BookCover.jsx'
 import { useTranslatedTexts } from './useTranslatedTexts.js'
 import { getGenres } from './bookUtils.js'
 
@@ -8,6 +9,7 @@ const estadosLectura = [
   { value: 'leyendo', label: 'Estoy leyendo' },
   { value: 'terminado', label: 'Ya lo leí' },
 ]
+const TAMANIO_PAGINA_LIBROS = 24
 
 const filtrosIniciales = {
   generos: [],
@@ -59,6 +61,10 @@ function Home({ onShowProfile }) {
   const [misLibros, setMisLibros] = useState([])
   const [estadoCarga, setEstadoCarga] = useState('cargando')
   const [errorCarga, setErrorCarga] = useState('')
+  const [paginaLibros, setPaginaLibros] = useState(1)
+  const [totalLibros, setTotalLibros] = useState(0)
+  const [cambiandoPaginaLibros, setCambiandoPaginaLibros] = useState(false)
+  const [errorPaginacionLibros, setErrorPaginacionLibros] = useState('')
   const [reintento, setReintento] = useState(0)
   const [seccion, setSeccion] = useState('descubrir')
   const [busqueda, setBusqueda] = useState('')
@@ -81,14 +87,22 @@ function Home({ onShowProfile }) {
       setErrorCarga('')
 
       try {
-        const [catalogo, registros] = await Promise.all([
-          librosApi.list({ signal: controller.signal }),
+        const [paginaCatalogo, registros] = await Promise.all([
+          librosApi.listPaginated({
+            pagina: 1,
+            limitePorPagina: TAMANIO_PAGINA_LIBROS,
+          }, { signal: controller.signal }),
           librosUsuarioApi.list({ signal: controller.signal }),
         ])
-        if (!Array.isArray(catalogo) || !Array.isArray(registros)) {
+        if (!Array.isArray(paginaCatalogo.objetos)
+          || typeof paginaCatalogo.totalObjetos !== 'number'
+          || !Array.isArray(registros)) {
           throw new Error('El servidor devolvió una respuesta inesperada.')
         }
-        setLibros(catalogo)
+        setLibros(paginaCatalogo.objetos)
+        setPaginaLibros(1)
+        setTotalLibros(paginaCatalogo.totalObjetos)
+        setErrorPaginacionLibros('')
         setMisLibros(registros.filter((registro) => registro.libro))
         setEstadoCarga('listo')
       } catch (error) {
@@ -101,6 +115,29 @@ function Home({ onShowProfile }) {
     cargarBiblioteca()
     return () => controller.abort()
   }, [reintento])
+
+  const cambiarPaginaLibros = async (nuevaPagina) => {
+    const totalPaginas = Math.ceil(totalLibros / TAMANIO_PAGINA_LIBROS)
+    if (cambiandoPaginaLibros || nuevaPagina < 1 || nuevaPagina > totalPaginas) return
+    setCambiandoPaginaLibros(true)
+    setErrorPaginacionLibros('')
+    try {
+      const resultado = await librosApi.listPaginated({
+        pagina: nuevaPagina,
+        limitePorPagina: TAMANIO_PAGINA_LIBROS,
+      })
+      if (!Array.isArray(resultado.objetos) || typeof resultado.totalObjetos !== 'number') {
+        throw new Error('El servidor devolvió una página de libros inesperada.')
+      }
+      setLibros(resultado.objetos)
+      setPaginaLibros(nuevaPagina)
+      setTotalLibros(resultado.totalObjetos)
+    } catch (error) {
+      setErrorPaginacionLibros(error.response?.data?.error || error.message)
+    } finally {
+      setCambiandoPaginaLibros(false)
+    }
+  }
 
   const librosEnMiLista = useMemo(
     () => new Set(misLibros.map(getLibroId)),
@@ -434,19 +471,18 @@ function Home({ onShowProfile }) {
         )}
         {estadoCarga === 'listo' && (
           <>
+            {seccion === 'descubrir' && (
+              <p className="profile-library-count" role="status">
+                Página {paginaLibros} de {Math.max(1, Math.ceil(totalLibros / TAMANIO_PAGINA_LIBROS))}
+                {' · '}{totalLibros} libros
+              </p>
+            )}
             {librosVisibles.length > 0 && (
               <div className="reading-grid">
                 {seccion === 'descubrir'
                   ? librosVisibles.map((libro, index) => (
                       <article className="reading-card" key={libro._id || libro.id}>
-                        <div
-                          className={`mini-cover ${index % 2 === 0 ? 'cover-terracotta' : 'cover-sage'}`}
-                          aria-hidden="true"
-                        >
-                          <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                          <span className="cover-title">{traducir(libro.nombre)}</span>
-                          <span className="cover-author">{libro.autora}</span>
-                        </div>
+                        <BookCover index={index} libro={libro} />
                         <div className="reading-info">
                           {getGenres(libro.genero).length > 0 ? (
                             <div className="genre-tags">
@@ -479,14 +515,7 @@ function Home({ onShowProfile }) {
                       const libro = registro.libro
                       return (
                         <article className="reading-card" key={registro._id}>
-                          <div
-                            className={`mini-cover ${index % 2 === 0 ? 'cover-terracotta' : 'cover-sage'}`}
-                            aria-hidden="true"
-                          >
-                            <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                            <span className="cover-title">{traducir(libro.nombre)}</span>
-                            <span className="cover-author">{libro.autora}</span>
-                          </div>
+                          <BookCover index={index} libro={libro} />
                           <div className="reading-info">
                             <span className="card-kicker">
                               {estadosLectura.find((estado) => estado.value === registro.estado)?.label}
@@ -539,9 +568,13 @@ function Home({ onShowProfile }) {
               <div className="api-message empty-library">
                 <p>
                   {hayFiltrosActivos
-                    ? 'No encontramos libros que coincidan con estos filtros.'
+                    ? libros.length < totalLibros
+                      ? 'No encontramos coincidencias en los libros cargados.'
+                      : 'No encontramos libros que coincidan con estos filtros.'
                     : seccion === 'descubrir'
-                      ? 'Ya agregaste todos los libros disponibles a tu biblioteca.'
+                      ? libros.length < totalLibros
+                        ? 'No quedan libros para mostrar en esta página.'
+                        : 'Ya agregaste todos los libros disponibles a tu biblioteca.'
                       : 'Todavía no agregaste libros a tu biblioteca.'}
                 </p>
                 {!busqueda && seccion === 'mis-libros' && (
@@ -553,6 +586,33 @@ function Home({ onShowProfile }) {
                     Descubrir libros <span aria-hidden="true">→</span>
                   </button>
                 )}
+              </div>
+            )}
+            {seccion === 'descubrir' && totalLibros > TAMANIO_PAGINA_LIBROS && (
+              <div className="pagination-actions">
+                {errorPaginacionLibros && (
+                  <p className="api-message api-error" role="alert">{errorPaginacionLibros}</p>
+                )}
+                <div className="pagination-controls" aria-label="Paginación del catálogo">
+                  <button
+                    className="secondary-button"
+                    disabled={cambiandoPaginaLibros || paginaLibros <= 1}
+                    onClick={() => cambiarPaginaLibros(paginaLibros - 1)}
+                    type="button"
+                  >
+                    Anterior
+                  </button>
+                  <span>Página {paginaLibros} de {Math.ceil(totalLibros / TAMANIO_PAGINA_LIBROS)}</span>
+                  <button
+                    className="secondary-button"
+                    disabled={cambiandoPaginaLibros
+                      || paginaLibros >= Math.ceil(totalLibros / TAMANIO_PAGINA_LIBROS)}
+                    onClick={() => cambiarPaginaLibros(paginaLibros + 1)}
+                    type="button"
+                  >
+                    Siguiente
+                  </button>
+                </div>
               </div>
             )}
           </>

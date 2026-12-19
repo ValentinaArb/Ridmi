@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { librosApi, librosUsuarioApi, usuariosApi } from './api.js'
+import BookCover from './BookCover.jsx'
 import { deduplicateBooks, deduplicateReadingEntries, getGenres } from './bookUtils.js'
 import { GENEROS_DISPONIBLES } from './genres.js'
 import { useTranslatedTexts } from './useTranslatedTexts.js'
+
+const TAMANIO_PAGINA_CATALOGO = 24
 
 const estadosLectura = {
   pendiente: 'Quiero leer',
@@ -33,6 +36,10 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
   const [registroEnProceso, setRegistroEnProceso] = useState('')
   const [errorQuitarLibro, setErrorQuitarLibro] = useState('')
   const [catalogo, setCatalogo] = useState([])
+  const [paginaCatalogo, setPaginaCatalogo] = useState(1)
+  const [totalCatalogo, setTotalCatalogo] = useState(0)
+  const [cambiandoPaginaCatalogo, setCambiandoPaginaCatalogo] = useState(false)
+  const [errorPaginacionCatalogo, setErrorPaginacionCatalogo] = useState('')
   const [busquedaCatalogo, setBusquedaCatalogo] = useState('')
   const [agregandoPropiedad, setAgregandoPropiedad] = useState('')
   const [errorPropiedad, setErrorPropiedad] = useState('')
@@ -52,18 +59,25 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
       setEstadoCarga('cargando')
       setErrorCarga('')
       try {
-        const [registros, libros] = await Promise.all([
+        const [registros, paginaLibros] = await Promise.all([
           librosUsuarioApi.list({ signal: controller.signal }),
-          librosApi.list({ signal: controller.signal }),
+          librosApi.listPaginated({
+            pagina: 1,
+            limitePorPagina: TAMANIO_PAGINA_CATALOGO,
+          }, { signal: controller.signal }),
         ])
         if (!Array.isArray(registros)) {
           throw new Error('El servidor devolvió una respuesta inesperada.')
         }
-        if (!Array.isArray(libros)) {
+        if (!Array.isArray(paginaLibros.objetos)
+          || typeof paginaLibros.totalObjetos !== 'number') {
           throw new Error('El servidor devolvió una lista de libros inesperada.')
         }
         setMisLibros(deduplicateReadingEntries(registros))
-        setCatalogo(deduplicateBooks(libros))
+        setCatalogo(deduplicateBooks(paginaLibros.objetos))
+        setPaginaCatalogo(1)
+        setTotalCatalogo(paginaLibros.totalObjetos)
+        setErrorPaginacionCatalogo('')
         setEstadoCarga('listo')
       } catch (error) {
         if (controller.signal.aborted) return
@@ -75,6 +89,29 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
     cargarMisLibros()
     return () => controller.abort()
   }, [reintento])
+
+  const cambiarPaginaCatalogo = async (nuevaPagina) => {
+    const totalPaginas = Math.ceil(totalCatalogo / TAMANIO_PAGINA_CATALOGO)
+    if (cambiandoPaginaCatalogo || nuevaPagina < 1 || nuevaPagina > totalPaginas) return
+    setCambiandoPaginaCatalogo(true)
+    setErrorPaginacionCatalogo('')
+    try {
+      const resultado = await librosApi.listPaginated({
+        pagina: nuevaPagina,
+        limitePorPagina: TAMANIO_PAGINA_CATALOGO,
+      })
+      if (!Array.isArray(resultado.objetos) || typeof resultado.totalObjetos !== 'number') {
+        throw new Error('El servidor devolvió una página de libros inesperada.')
+      }
+      setCatalogo(deduplicateBooks(resultado.objetos))
+      setPaginaCatalogo(nuevaPagina)
+      setTotalCatalogo(resultado.totalObjetos)
+    } catch (error) {
+      setErrorPaginacionCatalogo(error.response?.data?.error || error.message)
+    } finally {
+      setCambiandoPaginaCatalogo(false)
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -122,6 +159,10 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
         .filter(Boolean)
         .some((value) => value.toLocaleLowerCase().includes(texto))
     })
+  const totalPaginasCatalogo = Math.max(
+    1,
+    Math.ceil(totalCatalogo / TAMANIO_PAGINA_CATALOGO),
+  )
 
   const cambiarGeneroFavorito = async (genero, agregar) => {
     if (generoEnProceso) return
@@ -434,7 +475,7 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
           />
           {busquedaCatalogo.trim() && (
             <div className="owned-books-results">
-              {librosDisponibles.slice(0, 8).map((libro) => (
+              {librosDisponibles.map((libro) => (
                 (() => {
                   const libroId = String(libro._id || libro.id)
                   const registroPropio = misLibros.find((registro) => (
@@ -444,6 +485,7 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
                   const esPropio = Boolean(registroPropio)
                   return (
                     <div className="owned-book-result" key={libro._id || libro.id}>
+                    <BookCover compact index={0} libro={libro} />
                       <div>
                         <strong>{traducir(libro.nombre)}</strong>
                         <span>{libro.autora}</span>
@@ -468,7 +510,35 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
                 })()
               ))}
               {librosDisponibles.length === 0 && (
-                <p className="detail-note">No encontramos libros disponibles con esa búsqueda.</p>
+                <p className="detail-note">
+                  {totalPaginasCatalogo > 1
+                    ? 'No encontramos coincidencias en esta página.'
+                    : 'No encontramos libros disponibles con esa búsqueda.'}
+                </p>
+              )}
+              {errorPaginacionCatalogo && (
+                <p className="api-message api-error" role="alert">{errorPaginacionCatalogo}</p>
+              )}
+              {totalPaginasCatalogo > 1 && (
+                <div className="pagination-controls" aria-label="Paginación del catálogo de libros físicos">
+                  <button
+                    className="secondary-button"
+                    disabled={cambiandoPaginaCatalogo || paginaCatalogo <= 1}
+                    onClick={() => cambiarPaginaCatalogo(paginaCatalogo - 1)}
+                    type="button"
+                  >
+                    Anterior
+                  </button>
+                  <span>Página {paginaCatalogo} de {totalPaginasCatalogo}</span>
+                  <button
+                    className="secondary-button"
+                    disabled={cambiandoPaginaCatalogo || paginaCatalogo >= totalPaginasCatalogo}
+                    onClick={() => cambiarPaginaCatalogo(paginaCatalogo + 1)}
+                    type="button"
+                  >
+                    Siguiente
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -481,6 +551,7 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
           <div className="owned-books-list">
             {librosQueTengo.map((registro) => (
               <article className="owned-book-chip" key={registro._id}>
+                <BookCover compact index={0} libro={registro.libro} />
                 <div>
                   <strong>{traducir(registro.libro.nombre)}</strong>
                   <span>{registro.libro.autora}</span>
@@ -542,14 +613,7 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
               const libro = registro.libro
               return (
                 <article className="reading-card" key={registro._id}>
-                  <div
-                    className={`mini-cover ${index % 2 === 0 ? 'cover-terracotta' : 'cover-sage'}`}
-                    aria-hidden="true"
-                  >
-                    <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                    <span className="cover-title">{traducir(libro.nombre)}</span>
-                    <span className="cover-author">{libro.autora}</span>
-                  </div>
+                    <BookCover index={index} libro={libro} />
                   <div className="reading-info">
                     <span className="card-kicker">
                       {estadosLectura[registro.estado] || 'En mi biblioteca'}

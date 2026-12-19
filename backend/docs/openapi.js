@@ -584,6 +584,7 @@ const openApiDocument = {
                     nombre: { type: "string" },
                     autora: { type: "string" },
                     genero: { type: "string" },
+                    imagen: { type: "string" },
                     cantidadPaginas: { type: "integer" },
                     sinopsis: { type: "string" },
                     estrellasPromedio: { type: "number" }
@@ -713,7 +714,8 @@ const openApiDocument = {
                     id: { type: "string" },
                     nombre: { type: "string" },
                     autora: { type: "string" },
-                    genero: { type: "string" }
+                    genero: { type: "string" },
+                    imagen: { type: "string" }
                 },
                 required: ["id", "nombre", "autora"]
             },

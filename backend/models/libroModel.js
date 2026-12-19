@@ -14,6 +14,10 @@ const libroSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    imagen: {
+        type: String,
+        default: ""
+    },
     cantidadPaginas: {
         type: Number,
         required: true
