@@ -176,7 +176,13 @@ function App() {
           activeView === 'home'
             ? <Home onShowProfile={showProfile} />
             : activeView === 'profile'
-              ? <Profile onOpenProfile={showCommunityProfile} usuario={usuario} />
+              ? (
+                <Profile
+                  onOpenProfile={showCommunityProfile}
+                  onUsuarioUpdate={setUsuario}
+                  usuario={usuario}
+                />
+              )
               : (
                 <Community
                   initialProfileId={perfilComunidadInicial}

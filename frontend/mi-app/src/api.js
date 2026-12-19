@@ -24,6 +24,10 @@ export const authApi = {
   me: (config) => getData(api.get('/auth/me', config)),
 }
 
+export const traduccionesApi = {
+  toSpanish: (texts, config) => getData(api.post('/traducciones/es', { texts }, config)),
+}
+
 export const librosApi = {
   list: (config) => getData(api.get('/libros', config)),
   listPaginated: (params) => getData(api.get('/libros/paginados', { params })),
@@ -47,6 +51,9 @@ export const librosUsuarioApi = {
   finishReading: (id) => getData(api.patch(`/libros-usuario/${id}/terminar`)),
   abandonReading: (id) => getData(api.patch(`/libros-usuario/${id}/abandonar`)),
   markAsFavorite: (id) => getData(api.patch(`/libros-usuario/${id}/favorito`)),
+  setOwned: (id, loTengo) => getData(
+    api.patch(`/libros-usuario/${id}/tengo`, { loTengo }),
+  ),
 }
 
 export const reseniasApi = {

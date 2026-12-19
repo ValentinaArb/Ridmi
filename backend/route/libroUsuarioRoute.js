@@ -16,6 +16,7 @@ libroUsuarioRoute.patch("/:id/empezar", controller.empezarLibro);
 libroUsuarioRoute.patch("/:id/terminar", controller.terminarLibro);
 libroUsuarioRoute.patch("/:id/abandonar", controller.abandonarLibro);
 libroUsuarioRoute.patch("/:id/favorito", controller.marcarComoFavorito);
+libroUsuarioRoute.patch("/:id/tengo", controller.cambiarSiLoTengo);
 libroUsuarioRoute.get("/:id", controller.findById);
 libroUsuarioRoute.put("/:id", controller.update);
 libroUsuarioRoute.delete("/:id", controller.delete);

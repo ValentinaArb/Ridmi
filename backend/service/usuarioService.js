@@ -35,15 +35,25 @@ export class UsuarioService {
     }
 
     async agregarGeneroFavorito(id, genero) {
+        this.validarGenero(genero);
         const usuario = await this.repository.findById(id);
-        usuario.agregarGeneroFavorito(genero);
+        usuario.agregarGeneroFavorito(genero.trim());
         return usuario.save();
     }
 
     async sacarGeneroFavorito(id, genero) {
+        this.validarGenero(genero);
         const usuario = await this.repository.findById(id);
-        usuario.sacarGeneroFavorito(genero);
+        usuario.sacarGeneroFavorito(genero.trim());
         return usuario.save();
+    }
+
+    validarGenero(genero) {
+        if (typeof genero !== "string" || !genero.trim() || genero.trim().length > 50) {
+            const error = new Error("Ingresá un género válido de hasta 50 caracteres.");
+            error.statusCode = 400;
+            throw error;
+        }
     }
 
     async buscarPublicos(query, viewerId) {
@@ -96,6 +106,7 @@ export class UsuarioService {
                         genero: registro.libro.genero
                     },
                     estado: registro.estado,
+                    loTengo: registro.loTengo === true,
                     diaInicio: registro.diaInicio,
                     diaFin: registro.diaFin,
                     resenia: registro.resenia

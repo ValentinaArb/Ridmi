@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { librosApi, librosUsuarioApi } from './api.js'
+import { useTranslatedTexts } from './useTranslatedTexts.js'
+import { getGenres } from './bookUtils.js'
 
 const estadosLectura = [
   { value: 'pendiente', label: 'Quiero leer' },
@@ -7,16 +9,41 @@ const estadosLectura = [
   { value: 'terminado', label: 'Ya lo leí' },
 ]
 
+const filtrosIniciales = {
+  generos: [],
+  autora: '',
+  paginasDesde: '',
+  paginasHasta: '',
+  estrellasMinimas: '',
+  estado: '',
+}
+
 function getLibroId(registro) {
   const libro = registro.libro
   return String(typeof libro === 'object' ? libro?._id || libro?.id : libro)
+}
+
+function matchesFilters(libro, filtros, estado) {
+  const generosLibro = getGenres(libro.genero)
+  if (filtros.generos.length > 0
+    && !filtros.generos.some((genero) => generosLibro.includes(genero))) return false
+  if (filtros.autora && libro.autora !== filtros.autora) return false
+  if (filtros.paginasDesde && libro.cantidadPaginas < Number(filtros.paginasDesde)) return false
+  if (filtros.paginasHasta && libro.cantidadPaginas > Number(filtros.paginasHasta)) return false
+  if (filtros.estrellasMinimas
+    && (typeof libro.estrellasPromedio !== 'number'
+      || libro.estrellasPromedio < Number(filtros.estrellasMinimas))) {
+    return false
+  }
+  if (filtros.estado && estado !== undefined && estado !== filtros.estado) return false
+  return true
 }
 
 function matchesSearch(libro, query) {
   const normalizedQuery = query.trim().toLocaleLowerCase()
   if (!normalizedQuery) return true
 
-  return [libro.nombre, libro.autora, libro.genero]
+  return [libro.nombre, libro.autora, ...getGenres(libro.genero)]
     .filter(Boolean)
     .some((value) => value.toLocaleLowerCase().includes(normalizedQuery))
 }
@@ -35,6 +62,7 @@ function Home({ onShowProfile }) {
   const [reintento, setReintento] = useState(0)
   const [seccion, setSeccion] = useState('descubrir')
   const [busqueda, setBusqueda] = useState('')
+  const [filtros, setFiltros] = useState(filtrosIniciales)
   const [libroSeleccionado, setLibroSeleccionado] = useState(null)
   const [registroSeleccionado, setRegistroSeleccionado] = useState(null)
   const [estadoFormulario, setEstadoFormulario] = useState('pendiente')
@@ -79,17 +107,51 @@ function Home({ onShowProfile }) {
     [misLibros],
   )
 
+  const librosParaOpciones = useMemo(
+    () => [
+      ...libros,
+      ...misLibros.map((registro) => registro.libro).filter(Boolean),
+    ],
+    [libros, misLibros],
+  )
+
+  const generosDisponibles = useMemo(
+    () => [...new Set(librosParaOpciones.flatMap((libro) => getGenres(libro.genero)))]
+      .sort((primero, segundo) => primero.localeCompare(segundo, 'es')),
+    [librosParaOpciones],
+  )
+
+  const autoresDisponibles = useMemo(
+    () => [...new Set(librosParaOpciones.map((libro) => libro.autora).filter(Boolean))]
+      .sort((primero, segundo) => primero.localeCompare(segundo, 'es')),
+    [librosParaOpciones],
+  )
+
   const librosParaDescubrir = useMemo(
     () => libros
       .filter((libro) => !librosEnMiLista.has(String(libro._id || libro.id)))
-      .filter((libro) => matchesSearch(libro, busqueda)),
-    [libros, librosEnMiLista, busqueda],
+      .filter((libro) => matchesSearch(libro, busqueda))
+      .filter((libro) => matchesFilters(libro, filtros)),
+    [libros, librosEnMiLista, busqueda, filtros],
   )
 
   const misLibrosFiltrados = useMemo(
-    () => misLibros.filter((registro) => matchesSearch(registro.libro, busqueda)),
-    [misLibros, busqueda],
+    () => misLibros
+      .filter((registro) => (
+        Boolean(registro.estado)
+        && !(registro.loTengo === true && registro.estado === 'pendiente')
+      ))
+      .filter((registro) => matchesSearch(registro.libro, busqueda))
+      .filter((registro) => matchesFilters(registro.libro, filtros, registro.estado)),
+    [misLibros, busqueda, filtros],
   )
+  const textosParaTraducir = [
+    ...libros.flatMap((libro) => [libro.nombre, ...getGenres(libro.genero)]),
+    ...misLibros.flatMap((registro) => (
+      registro.libro ? [registro.libro.nombre, ...getGenres(registro.libro.genero)] : []
+    )),
+  ]
+  const { traducir, error: errorTraduccion } = useTranslatedTexts(textosParaTraducir)
 
   const abrirFormulario = (libro, registro = null) => {
     setLibroSeleccionado(libro)
@@ -162,6 +224,31 @@ function Home({ onShowProfile }) {
     }
   }
 
+  const actualizarFiltro = (event) => {
+    setFiltros((actuales) => ({ ...actuales, [event.target.name]: event.target.value }))
+  }
+
+  const alternarGenero = (genero) => {
+    setFiltros((actuales) => ({
+      ...actuales,
+      generos: actuales.generos.includes(genero)
+        ? actuales.generos.filter((actual) => actual !== genero)
+        : [...actuales.generos, genero],
+    }))
+  }
+
+  const limpiarFiltros = () => {
+    setBusqueda('')
+    setFiltros(filtrosIniciales)
+  }
+
+  const hayFiltrosActivos = Boolean(
+    busqueda.trim() || Object.entries(filtros).some(([nombre, valor]) => (
+      (Array.isArray(valor) ? valor.length > 0 : Boolean(valor))
+        && (nombre !== 'estado' || seccion === 'mis-libros')
+    )),
+  )
+
   const librosVisibles = seccion === 'descubrir' ? librosParaDescubrir : misLibrosFiltrados
 
   return (
@@ -209,6 +296,101 @@ function Home({ onShowProfile }) {
           </label>
         </div>
 
+        <section className="library-filter-panel" aria-label="Filtros de libros">
+          <div className="library-filter-heading">
+            <div>
+              <span className="eyebrow">AJUSTÁ TU BÚSQUEDA</span>
+              <h3>Filtros</h3>
+            </div>
+            <button
+              className="text-button"
+              disabled={!hayFiltrosActivos}
+              onClick={limpiarFiltros}
+              type="button"
+            >
+              Limpiar filtros
+            </button>
+          </div>
+          <div className="library-filter-grid">
+            <details className="library-genre-selector">
+              <summary>
+                <span>Géneros</span>
+                <span>{filtros.generos.length > 0
+                  ? `${filtros.generos.length} seleccionados`
+                  : 'Todos los géneros'}
+                </span>
+              </summary>
+              <div aria-label="Géneros disponibles" className="library-genre-options">
+                {generosDisponibles.map((genero) => (
+                  <label className="library-genre-option" key={genero}>
+                    <input
+                      checked={filtros.generos.includes(genero)}
+                      onChange={() => alternarGenero(genero)}
+                      type="checkbox"
+                    />
+                    <span>{traducir(genero)}</span>
+                  </label>
+                ))}
+              </div>
+            </details>
+            <label>
+              Autora o autor
+              <select name="autora" onChange={actualizarFiltro} value={filtros.autora}>
+                <option value="">Todas las personas</option>
+                {autoresDisponibles.map((autora) => (
+                  <option key={autora} value={autora}>{autora}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Páginas desde
+              <input
+                min="1"
+                name="paginasDesde"
+                onChange={actualizarFiltro}
+                placeholder="Sin mínimo"
+                type="number"
+                value={filtros.paginasDesde}
+              />
+            </label>
+            <label>
+              Páginas hasta
+              <input
+                min="1"
+                name="paginasHasta"
+                onChange={actualizarFiltro}
+                placeholder="Sin máximo"
+                type="number"
+                value={filtros.paginasHasta}
+              />
+            </label>
+            <label>
+              Puntuación mínima
+              <select
+                name="estrellasMinimas"
+                onChange={actualizarFiltro}
+                value={filtros.estrellasMinimas}
+              >
+                <option value="">Cualquier puntuación</option>
+                {[4, 3, 2, 1].map((estrellas) => (
+                  <option key={estrellas} value={estrellas}>{estrellas} estrellas o más</option>
+                ))}
+              </select>
+            </label>
+            {seccion === 'mis-libros' && (
+              <label>
+                Estado de lectura
+                <select name="estado" onChange={actualizarFiltro} value={filtros.estado}>
+                  <option value="">Todos los estados</option>
+                  {estadosLectura.map((estado) => (
+                    <option key={estado.value} value={estado.value}>{estado.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </section>
+
         <div className="library-tabs" role="tablist" aria-label="Secciones de tu biblioteca">
           <button
             aria-selected={seccion === 'descubrir'}
@@ -226,10 +408,15 @@ function Home({ onShowProfile }) {
             role="tab"
             type="button"
           >
-            Mis libros <span>{misLibros.length}</span>
+            Mis libros <span>{misLibrosFiltrados.length}</span>
           </button>
         </div>
 
+        {errorTraduccion && (
+          <p className="api-message api-error translation-error" role="alert">
+            No se pudieron traducir algunos títulos o géneros. {errorTraduccion}
+          </p>
+        )}
         {estadoCarga === 'cargando' && (
           <p className="api-message" role="status">Cargando tu biblioteca...</p>
         )}
@@ -257,12 +444,18 @@ function Home({ onShowProfile }) {
                           aria-hidden="true"
                         >
                           <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                          <span className="cover-title">{libro.nombre}</span>
+                          <span className="cover-title">{traducir(libro.nombre)}</span>
                           <span className="cover-author">{libro.autora}</span>
                         </div>
                         <div className="reading-info">
-                          <span className="card-kicker">{libro.genero || 'LECTURA'}</span>
-                          <h3>{libro.nombre}</h3>
+                          {getGenres(libro.genero).length > 0 ? (
+                            <div className="genre-tags">
+                              {getGenres(libro.genero).map((genero) => (
+                                <span className="card-kicker" key={genero}>{traducir(genero)}</span>
+                              ))}
+                            </div>
+                          ) : <span className="card-kicker">LECTURA</span>}
+                          <h3>{traducir(libro.nombre)}</h3>
                           <p>{libro.autora}</p>
                           <div className="book-meta">
                             {libro.cantidadPaginas && <span>{libro.cantidadPaginas} páginas</span>}
@@ -291,14 +484,21 @@ function Home({ onShowProfile }) {
                             aria-hidden="true"
                           >
                             <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                            <span className="cover-title">{libro.nombre}</span>
+                            <span className="cover-title">{traducir(libro.nombre)}</span>
                             <span className="cover-author">{libro.autora}</span>
                           </div>
                           <div className="reading-info">
                             <span className="card-kicker">
                               {estadosLectura.find((estado) => estado.value === registro.estado)?.label}
                             </span>
-                            <h3>{libro.nombre}</h3>
+                            <h3>{traducir(libro.nombre)}</h3>
+                            {getGenres(libro.genero).length > 0 && (
+                              <div className="genre-tags">
+                                {getGenres(libro.genero).map((genero) => (
+                                  <span className="card-kicker" key={genero}>{traducir(genero)}</span>
+                                ))}
+                              </div>
+                            )}
                             <p>{libro.autora}</p>
                             {(registro.diaInicio || registro.diaFin) && (
                               <div className="book-meta">
@@ -338,8 +538,8 @@ function Home({ onShowProfile }) {
             {librosVisibles.length === 0 && (
               <div className="api-message empty-library">
                 <p>
-                  {busqueda
-                    ? 'No encontramos libros con esa búsqueda.'
+                  {hayFiltrosActivos
+                    ? 'No encontramos libros que coincidan con estos filtros.'
                     : seccion === 'descubrir'
                       ? 'Ya agregaste todos los libros disponibles a tu biblioteca.'
                       : 'Todavía no agregaste libros a tu biblioteca.'}
@@ -384,7 +584,9 @@ function Home({ onShowProfile }) {
             </button>
             <span className="eyebrow">MI BIBLIOTECA</span>
             <h2 id="book-form-title">{registroSeleccionado ? 'Actualizar lectura' : 'Agregar libro'}</h2>
-            <p className="modal-book-title">{libroSeleccionado.nombre} · {libroSeleccionado.autora}</p>
+            <p className="modal-book-title">
+              {traducir(libroSeleccionado.nombre)} · {libroSeleccionado.autora}
+            </p>
 
             <form className="book-form" onSubmit={guardarLibro}>
               <label>

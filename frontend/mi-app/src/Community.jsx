@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { usuariosApi } from './api.js'
-import { deduplicateReadingEntries } from './bookUtils.js'
+import { deduplicateReadingEntries, getGenres } from './bookUtils.js'
+import { useTranslatedTexts } from './useTranslatedTexts.js'
 
 const estadosLectura = {
   pendiente: 'Quiere leer',
@@ -42,6 +43,10 @@ function Community({ usuarioActual, initialProfileId = '' }) {
   const [estadoPerfil, setEstadoPerfil] = useState('inicial')
   const [usuarioActualizando, setUsuarioActualizando] = useState('')
   const [reintentoPerfil, setReintentoPerfil] = useState(0)
+  const textosParaTraducir = (perfil?.libros || []).flatMap((registro) => (
+    registro.libro ? [registro.libro.nombre, ...getGenres(registro.libro.genero)] : []
+  ))
+  const { traducir, error: errorTraduccion } = useTranslatedTexts(textosParaTraducir)
 
   useEffect(() => {
     if (!perfilId) return undefined
@@ -171,6 +176,72 @@ function Community({ usuarioActual, initialProfileId = '' }) {
       setUsuarioActualizando('')
     }
   }
+
+  const librosFisicos = (perfil?.libros || []).filter((registro) => registro.loTengo)
+  const gruposBiblioteca = [
+    { titulo: 'Los tiene', libros: librosFisicos },
+    {
+      titulo: 'Quiere leer',
+      libros: (perfil?.libros || []).filter((registro) => registro.estado === 'pendiente'),
+    },
+    {
+      titulo: 'Está leyendo',
+      libros: (perfil?.libros || []).filter((registro) => registro.estado === 'leyendo'),
+    },
+    {
+      titulo: 'Leyó',
+      libros: (perfil?.libros || []).filter((registro) => registro.estado === 'terminado'),
+    },
+  ]
+
+  const renderBookCards = (libros, mostrarDetallesLectura = false) => (
+    libros.length === 0
+      ? <p className="api-message empty-library">Todavía no hay libros en esta sección.</p>
+      : (
+        <div className="reading-grid">
+          {libros.map((registro, index) => (
+            <article className="reading-card" key={`${registro.id}-${mostrarDetallesLectura ? 'lectura' : 'tenencia'}`}>
+              <div
+                className={`mini-cover ${index % 2 === 0 ? 'cover-terracotta' : 'cover-sage'}`}
+                aria-hidden="true"
+              >
+                <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
+                <span className="cover-title">{traducir(registro.libro.nombre)}</span>
+                <span className="cover-author">{registro.libro.autora}</span>
+              </div>
+              <div className="reading-info">
+                <span className="card-kicker">
+                  {mostrarDetallesLectura ? estadosLectura[registro.estado] : 'Lo tiene'}
+                </span>
+                <h3>{traducir(registro.libro.nombre)}</h3>
+                <p>{registro.libro.autora}</p>
+                {getGenres(registro.libro.genero).length > 0 && (
+                  <div className="genre-tags">
+                    {getGenres(registro.libro.genero).map((genero) => (
+                      <span className="card-kicker" key={genero}>{traducir(genero)}</span>
+                    ))}
+                  </div>
+                )}
+                {mostrarDetallesLectura && registro.estado === 'terminado'
+                  && (registro.diaInicio || registro.diaFin) && (
+                    <div className="book-meta">
+                      {registro.diaInicio && <span>Empezado: {formatDate(registro.diaInicio)}</span>}
+                      {registro.diaFin && <span>Terminado: {formatDate(registro.diaFin)}</span>}
+                    </div>
+                  )}
+                {mostrarDetallesLectura && registro.estado === 'terminado' && registro.resenia && (
+                  <p className="book-review">
+                    {registro.resenia.cantidadEstrellas != null
+                      && `★ ${registro.resenia.cantidadEstrellas} `}
+                    {registro.resenia.texto}
+                  </p>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )
+  )
 
   return (
     <div className="community-page">
@@ -329,6 +400,11 @@ function Community({ usuarioActual, initialProfileId = '' }) {
           {estadoPerfil === 'listo' && perfil && (
             <>
               {error && <p className="api-message api-error" role="alert">{error}</p>}
+              {errorTraduccion && (
+                <p className="api-message api-error translation-error" role="alert">
+                  No se pudieron traducir algunos títulos o géneros. {errorTraduccion}
+                </p>
+              )}
               <header className="community-profile-header">
                 <div>
                   <span className="eyebrow">PERFIL LECTOR</span>
@@ -348,48 +424,22 @@ function Community({ usuarioActual, initialProfileId = '' }) {
               <div className="community-book-heading">
                 <div>
                   <span className="eyebrow">BIBLIOTECA PÚBLICA</span>
-                  <h2>Sus libros</h2>
+                  <h2>Su biblioteca</h2>
                 </div>
                 <span>{perfil.libros.length} libros</span>
               </div>
-              {perfil.libros.length === 0
-                ? <p className="api-message empty-library">Todavía no agregó libros a su biblioteca.</p>
-                : (
-                  <div className="reading-grid">
-                    {perfil.libros.map((registro, index) => (
-                      <article className="reading-card" key={registro.id}>
-                        <div
-                          className={`mini-cover ${index % 2 === 0 ? 'cover-terracotta' : 'cover-sage'}`}
-                          aria-hidden="true"
-                        >
-                          <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                          <span className="cover-title">{registro.libro.nombre}</span>
-                          <span className="cover-author">{registro.libro.autora}</span>
-                        </div>
-                        <div className="reading-info">
-                          <span className="card-kicker">
-                            {estadosLectura[registro.estado] || 'En su biblioteca'}
-                          </span>
-                          <h3>{registro.libro.nombre}</h3>
-                          <p>{registro.libro.autora}</p>
-                          {registro.estado === 'terminado' && (registro.diaInicio || registro.diaFin) && (
-                            <div className="book-meta">
-                              {registro.diaInicio && <span>Empezado: {formatDate(registro.diaInicio)}</span>}
-                              {registro.diaFin && <span>Terminado: {formatDate(registro.diaFin)}</span>}
-                            </div>
-                          )}
-                          {registro.estado === 'terminado' && registro.resenia && (
-                            <p className="book-review">
-                              {registro.resenia.cantidadEstrellas != null
-                                && `★ ${registro.resenia.cantidadEstrellas} `}
-                              {registro.resenia.texto}
-                            </p>
-                          )}
-                        </div>
-                      </article>
-                    ))}
+              {perfil.libros.length === 0 && (
+                <p className="api-message empty-library">Todavía no agregó libros a su biblioteca.</p>
+              )}
+              {gruposBiblioteca.map((grupo) => (
+                <section className="community-library-section" key={grupo.titulo}>
+                  <div className="community-book-heading">
+                    <h2>{grupo.titulo}</h2>
+                    <span>{grupo.libros.length} libros</span>
                   </div>
-                )}
+                  {renderBookCards(grupo.libros, grupo.titulo !== 'Los tiene')}
+                </section>
+              ))}
             </>
           )}
         </section>

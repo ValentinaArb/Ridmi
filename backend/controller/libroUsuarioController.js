@@ -128,4 +128,16 @@ export class LibroUsuarioController extends BaseController {
             next,
             () => this.service.marcarComoFavorito(req.params.id, req.user.id)
         );
+
+    cambiarSiLoTengo = (req, res, next) =>
+        this.respond(
+            req,
+            res,
+            next,
+            () => this.service.cambiarSiLoTengo(
+                req.params.id,
+                req.user.id,
+                req.body.loTengo
+            )
+        );
 }

@@ -33,7 +33,14 @@ function parseBirthDate(value) {
 
 export class AuthService {
     async register(input = {}) {
-        const { nombre, apellido, mail, fechaNacimiento, password } = input;
+        const {
+            nombre,
+            apellido,
+            mail,
+            fechaNacimiento,
+            password,
+            generosFavoritos = []
+        } = input;
         const camposRequeridos = [nombre, apellido, mail, fechaNacimiento, password];
         if (camposRequeridos.some((valor) => typeof valor !== "string" || !valor.trim())) {
             throw createError("Completá todos los campos para crear la cuenta.", 400);
@@ -41,6 +48,13 @@ export class AuthService {
         if (password.length < 8) {
             throw createError("La contraseña debe tener al menos 8 caracteres.", 400);
         }
+        if (!Array.isArray(generosFavoritos) || generosFavoritos.length > 3
+            || generosFavoritos.some((genero) => (
+                typeof genero !== "string" || !genero.trim() || genero.trim().length > 50
+            ))) {
+            throw createError("Podés elegir hasta 3 géneros favoritos válidos.", 400);
+        }
+        const generosUnicos = [...new Set(generosFavoritos.map((genero) => genero.trim()))];
 
         const email = mail.trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -69,6 +83,7 @@ export class AuthService {
             apellido: apellido.trim(),
             mail: email,
             fechaNacimiento,
+            generosFavoritos: generosUnicos,
             contraseña: hash
         });
 

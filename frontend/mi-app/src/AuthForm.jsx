@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { GENEROS_DISPONIBLES } from './genres.js'
 
 function getLatestAllowedBirthDate() {
   const now = new Date()
@@ -18,6 +19,7 @@ function AuthForm({ onAuthenticate }) {
     mail: '',
     fechaNacimiento: '',
     password: '',
+    generosFavoritos: [],
   })
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -26,6 +28,20 @@ function AuthForm({ onAuthenticate }) {
 
   const actualizarCampo = (event) => {
     setDatos((actuales) => ({ ...actuales, [event.target.name]: event.target.value }))
+  }
+
+  const alternarGenero = (genero) => {
+    setDatos((actuales) => {
+      const seleccionados = actuales.generosFavoritos
+      return {
+        ...actuales,
+        generosFavoritos: seleccionados.includes(genero)
+          ? seleccionados.filter((actual) => actual !== genero)
+          : seleccionados.length < 3
+            ? [...seleccionados, genero]
+            : seleccionados,
+      }
+    })
   }
 
   const enviar = async (event) => {
@@ -102,6 +118,28 @@ function AuthForm({ onAuthenticate }) {
               />
               <span className="auth-hint">Debés tener más de 12 años.</span>
             </label>
+          )}
+          {esRegistro && (
+            <fieldset className="auth-genre-selection">
+              <legend>Géneros favoritos <span>(opcional, hasta 3)</span></legend>
+              <div className="genre-choice-list">
+                {GENEROS_DISPONIBLES.map((genero) => {
+                  const seleccionado = datos.generosFavoritos.includes(genero)
+                  return (
+                    <button
+                      aria-pressed={seleccionado}
+                      className={seleccionado ? 'genre-choice selected' : 'genre-choice'}
+                      disabled={!seleccionado && datos.generosFavoritos.length >= 3}
+                      key={genero}
+                      onClick={() => alternarGenero(genero)}
+                      type="button"
+                    >
+                      {genero}
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
           )}
           <label>
             Contraseña

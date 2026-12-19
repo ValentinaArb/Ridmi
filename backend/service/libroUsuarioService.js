@@ -7,7 +7,10 @@ function validateReadingEntry(libroUsuario) {
         throw error;
     }
 
-    const estado = libroUsuario.estado || "pendiente";
+    const estado = libroUsuario.estado;
+    if (libroUsuario.loTengo === true && !estado) {
+        return;
+    }
     const tieneDetalleDeLectura = libroUsuario.diaInicio
         || libroUsuario.diaFin
         || libroUsuario.resenia;
@@ -56,12 +59,28 @@ export class LibroUsuarioService {
 
     async createForUsuario(usuarioId, libroUsuario) {
         validateReadingEntry(libroUsuario);
-        const registro = await this.repository.create({ ...libroUsuario, usuario: usuarioId });
+        const loTengo = typeof libroUsuario.loTengo === "boolean"
+            ? libroUsuario.loTengo
+            : false;
+        const registro = await this.repository.create({
+            ...libroUsuario,
+            usuario: usuarioId,
+            loTengo,
+            estado: loTengo ? (libroUsuario.estado || null) : (libroUsuario.estado || "pendiente")
+        });
         return this.repository.findByIdForUsuario(registro._id, usuarioId);
     }
 
-    findAllForUsuario(usuarioId) {
-        return this.repository.findByUsuarioId(usuarioId);
+    async findAllForUsuario(usuarioId) {
+        const registros = await this.repository.findByUsuarioId(usuarioId);
+        await Promise.all(registros
+            .filter((registro) => registro.loTengo === true
+                && registro.estado === "pendiente")
+            .map((registro) => {
+                registro.estado = null;
+                return registro.save();
+            }));
+        return registros;
     }
 
     findPaginatedForUsuario(usuarioId, pagina, limitePorPagina) {
@@ -126,6 +145,20 @@ export class LibroUsuarioService {
     async marcarComoFavorito(id, usuarioId) {
         const libroUsuario = await this.repository.findByIdForUsuario(id, usuarioId);
         libroUsuario.marcarComoFavorito();
+        return libroUsuario.save();
+    }
+
+    async cambiarSiLoTengo(id, usuarioId, loTengo) {
+        if (typeof loTengo !== "boolean") {
+            const error = new Error("Tenés que indicar si tenés el libro.");
+            error.statusCode = 400;
+            throw error;
+        }
+        const libroUsuario = await this.repository.findByIdForUsuario(id, usuarioId);
+        libroUsuario.loTengo = loTengo;
+        if (loTengo && (!libroUsuario.estado || libroUsuario.estado === "pendiente")) {
+            libroUsuario.estado = null;
+        }
         return libroUsuario.save();
     }
 }

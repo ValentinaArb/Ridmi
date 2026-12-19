@@ -171,6 +171,7 @@ const openApiDocument = {
         { name: "Libros" },
         { name: "Libros de usuario" },
         { name: "Reseñas" },
+        { name: "Traducciones" },
         { name: "Usuarios" }
     ],
     paths: {
@@ -293,6 +294,17 @@ const openApiDocument = {
                 tags: ["Libros de usuario"],
                 summary: "Marcar un libro como favorito",
                 operationId: "marcarComoFavorito",
+                responses: actionResponse
+            }
+        },
+        "/libros-usuario/{id}/tengo": {
+            parameters: [idParameter],
+            patch: {
+                ...authRequirement("Libros de usuario"),
+                tags: ["Libros de usuario"],
+                summary: "Indicar si el usuario tiene el libro físicamente",
+                operationId: "cambiarSiLoTengo",
+                requestBody: requestBody("PropiedadLibroInput"),
                 responses: actionResponse
             }
         },
@@ -457,6 +469,46 @@ const openApiDocument = {
                 }
             }
         },
+        "/traducciones/es": {
+            post: {
+                security: [{ cookieAuth: [] }],
+                tags: ["Traducciones"],
+                summary: "Traducir textos al español",
+                operationId: "traducirAlEspanol",
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                properties: {
+                                    texts: {
+                                        type: "array",
+                                        minItems: 1,
+                                        maxItems: 100,
+                                        items: { type: "string", maxLength: 500 }
+                                    }
+                                },
+                                required: ["texts"]
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    200: jsonResponse("Textos traducidos", {
+                        type: "object",
+                        properties: {
+                            traducciones: {
+                                type: "array",
+                                items: { type: "string" }
+                            }
+                        },
+                        required: ["traducciones"]
+                    }),
+                    503: { description: "Google Translate no está configurado" }
+                }
+            }
+        },
         "/usuarios/{idUsuario}/siguiendo/{idSeguido}": {
             parameters: [
                 {
@@ -578,9 +630,11 @@ const openApiDocument = {
                     diaFin: { type: "string", format: "date-time", nullable: true },
                     estado: {
                         type: "string",
-                        enum: ["pendiente", "leyendo", "terminado"]
+                        enum: ["pendiente", "leyendo", "terminado"],
+                        nullable: true
                     },
-                    esFavorito: { type: "boolean" }
+                    esFavorito: { type: "boolean" },
+                    loTengo: { type: "boolean" }
                 }
             },
             LibroUsuarioInput: {
@@ -606,9 +660,18 @@ const openApiDocument = {
                     diaFin: { type: "string", format: "date-time", nullable: true },
                     estado: {
                         type: "string",
-                        enum: ["pendiente", "leyendo", "terminado"]
+                        enum: ["pendiente", "leyendo", "terminado"],
+                        nullable: true
                     },
-                    esFavorito: { type: "boolean" }
+                    esFavorito: { type: "boolean" },
+                    loTengo: { type: "boolean" }
+                }
+            },
+            PropiedadLibroInput: {
+                type: "object",
+                required: ["loTengo"],
+                properties: {
+                    loTengo: { type: "boolean" }
                 }
             },
             Usuario: {
@@ -667,8 +730,10 @@ const openApiDocument = {
                                 libro: { $ref: "#/components/schemas/LibroPublico" },
                                 estado: {
                                     type: "string",
-                                    enum: ["pendiente", "leyendo", "terminado"]
+                                    enum: ["pendiente", "leyendo", "terminado"],
+                                    nullable: true
                                 },
+                                loTengo: { type: "boolean" },
                                 diaInicio: { type: "string", format: "date-time", nullable: true },
                                 diaFin: { type: "string", format: "date-time", nullable: true },
                                 resenia: {

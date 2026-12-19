@@ -31,10 +31,14 @@ const libroUsuarioSchema = new mongoose.Schema({
     },
     estado: {
         type: String,
-        enum: ["pendiente", "leyendo", "terminado"],
-        default: "pendiente"
+        enum: [null, "pendiente", "leyendo", "terminado"],
+        default: null
     },
     esFavorito: {
+        type: Boolean,
+        default: false
+    },
+    loTengo: {
         type: Boolean,
         default: false
     }

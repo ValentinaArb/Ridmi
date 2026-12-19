@@ -7,8 +7,36 @@ export function normalizeBookText(value) {
     .toLocaleLowerCase()
 }
 
+export function getGenres(value) {
+  if (Array.isArray(value)) {
+    return [...new Set(value.flatMap((genre) => getGenres(genre)).filter(Boolean))]
+  }
+  if (typeof value !== 'string') return []
+
+  const text = value.trim()
+  if (!text) return []
+
+  const sinCorchetes = text.replace(/^\s*\[|\]\s*$/g, '').trim()
+  if (!sinCorchetes) return []
+
+  try {
+    if (text.startsWith('[')) {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return getGenres(parsed)
+    }
+  } catch {
+    // El formato guardado puede usar comillas simples, por eso se parsea abajo.
+  }
+
+  return [...new Set(sinCorchetes
+    .split(',')
+    .map((genre) => genre.trim().replace(/^(['"])(.*)\1$/, '$2').trim())
+    .filter(Boolean))]
+}
+
 export function getBookIdentity(libro) {
-  const nombre = normalizeBookText(libro?.nombre)
+  let nombre = normalizeBookText(libro?.nombre)
+  nombre = nombre.replace(/^(?:the|he)\s+/, '')
   const autora = normalizeBookText(libro?.autora)
   if (nombre && autora) return `book:${JSON.stringify([nombre, autora])}`
 

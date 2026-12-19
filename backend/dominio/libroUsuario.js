@@ -6,6 +6,7 @@ export class libroUsuario {
     diaFin;
     estado; // pendiente, leyendo, terminado
     esFavorito;
+    loTengo;
 
     constructor(libro, reseña, cantidadEstrellas) {
         this.libro = libro;
@@ -14,8 +15,9 @@ export class libroUsuario {
         this.diaInicio = new Date();
         this.diasDeLectura = [];
         this.diaFin = null;
-        this.estado = "pendiente";
+        this.estado = null;
         this.esFavorito = false;
+        this.loTengo = false;
     }
 
     agregarReseña(texto,cantidadEstrellas) {

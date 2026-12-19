@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { librosUsuarioApi, usuariosApi } from './api.js'
-import { deduplicateReadingEntries } from './bookUtils.js'
+import { librosApi, librosUsuarioApi, usuariosApi } from './api.js'
+import { deduplicateBooks, deduplicateReadingEntries, getGenres } from './bookUtils.js'
+import { GENEROS_DISPONIBLES } from './genres.js'
+import { useTranslatedTexts } from './useTranslatedTexts.js'
 
 const estadosLectura = {
   pendiente: 'Quiero leer',
@@ -14,7 +16,7 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10)
 }
 
-function Profile({ usuario, onOpenProfile }) {
+function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
   const favoriteGenres = usuario.generosFavoritos || []
   const [misLibros, setMisLibros] = useState([])
   const [estadoCarga, setEstadoCarga] = useState('cargando')
@@ -25,6 +27,23 @@ function Profile({ usuario, onOpenProfile }) {
   const [errorConexiones, setErrorConexiones] = useState('')
   const [reintentoConexiones, setReintentoConexiones] = useState(0)
   const [tipoConexiones, setTipoConexiones] = useState('')
+  const [generoEnProceso, setGeneroEnProceso] = useState('')
+  const [errorGeneros, setErrorGeneros] = useState('')
+  const [nuevoGenero, setNuevoGenero] = useState('')
+  const [registroEnProceso, setRegistroEnProceso] = useState('')
+  const [errorQuitarLibro, setErrorQuitarLibro] = useState('')
+  const [catalogo, setCatalogo] = useState([])
+  const [busquedaCatalogo, setBusquedaCatalogo] = useState('')
+  const [agregandoPropiedad, setAgregandoPropiedad] = useState('')
+  const [errorPropiedad, setErrorPropiedad] = useState('')
+  const textosParaTraducir = [
+    ...favoriteGenres,
+    ...catalogo.flatMap((libro) => [libro.nombre, ...getGenres(libro.genero)]),
+    ...misLibros.flatMap((registro) => (
+      registro.libro ? [registro.libro.nombre, ...getGenres(registro.libro.genero)] : []
+    )),
+  ]
+  const { traducir, error: errorTraduccion } = useTranslatedTexts(textosParaTraducir)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -33,11 +52,18 @@ function Profile({ usuario, onOpenProfile }) {
       setEstadoCarga('cargando')
       setErrorCarga('')
       try {
-        const registros = await librosUsuarioApi.list({ signal: controller.signal })
+        const [registros, libros] = await Promise.all([
+          librosUsuarioApi.list({ signal: controller.signal }),
+          librosApi.list({ signal: controller.signal }),
+        ])
         if (!Array.isArray(registros)) {
           throw new Error('El servidor devolvió una respuesta inesperada.')
         }
+        if (!Array.isArray(libros)) {
+          throw new Error('El servidor devolvió una lista de libros inesperada.')
+        }
         setMisLibros(deduplicateReadingEntries(registros))
+        setCatalogo(deduplicateBooks(libros))
         setEstadoCarga('listo')
       } catch (error) {
         if (controller.signal.aborted) return
@@ -79,6 +105,148 @@ function Profile({ usuario, onOpenProfile }) {
   const leidos = misLibros.filter((registro) => registro.estado === 'terminado').length
   const enLectura = misLibros.filter((registro) => registro.estado === 'leyendo').length
   const favoritos = misLibros.filter((registro) => registro.esFavorito).length
+  const registrosConLectura = misLibros.filter((registro) => (
+    Boolean(registro.estado)
+    && !(registro.loTengo === true && registro.estado === 'pendiente')
+  ))
+  const librosQueTengo = misLibros.filter((registro) => (
+    registro.loTengo === true || registro.loTengo === 'true'
+  ))
+  const librosDisponibles = [...new Map(
+    catalogo.map((libro) => [String(libro._id || libro.id), libro]),
+  ).values()]
+    .filter((libro) => {
+      const texto = busquedaCatalogo.trim().toLocaleLowerCase()
+      if (!texto) return true
+      return [libro.nombre, libro.autora, ...getGenres(libro.genero)]
+        .filter(Boolean)
+        .some((value) => value.toLocaleLowerCase().includes(texto))
+    })
+
+  const cambiarGeneroFavorito = async (genero, agregar) => {
+    if (generoEnProceso) return
+    setGeneroEnProceso(genero)
+    setErrorGeneros('')
+    try {
+      if (agregar) {
+        await usuariosApi.addFavoriteGenre(usuario.id, genero)
+      } else {
+        await usuariosApi.removeFavoriteGenre(usuario.id, genero)
+      }
+      const generosFavoritos = agregar
+        ? [...new Set([...favoriteGenres, genero])]
+        : favoriteGenres.filter((actual) => actual !== genero)
+      onUsuarioUpdate({ ...usuario, generosFavoritos })
+      return true
+    } catch (error) {
+      setErrorGeneros(error.response?.data?.error || 'No se pudieron actualizar tus géneros.')
+      return false
+    } finally {
+      setGeneroEnProceso('')
+    }
+  }
+
+  const agregarGeneroPersonalizado = async (event) => {
+    event.preventDefault()
+    const genero = nuevoGenero.trim()
+    if (!genero) {
+      setErrorGeneros('Escribí el nombre del género que querés agregar.')
+      return
+    }
+    if (favoriteGenres.some((actual) => actual.toLocaleLowerCase() === genero.toLocaleLowerCase())) {
+      setErrorGeneros('Ese género ya está en tus favoritos.')
+      return
+    }
+    if (await cambiarGeneroFavorito(genero, true)) setNuevoGenero('')
+  }
+
+  const agregarLibroQueTengo = async (libro) => {
+    if (agregandoPropiedad) return
+    const libroId = String(libro._id || libro.id)
+    setAgregandoPropiedad(libroId)
+    setErrorPropiedad('')
+    try {
+      const registroExistente = misLibros.find((registro) => (
+        String(registro.libro?._id || registro.libro?.id || '') === libroId
+      ))
+      if (registroExistente) {
+        const actualizado = await librosUsuarioApi.setOwned(registroExistente._id, true)
+        setMisLibros((actuales) => actuales.map((registro) => (
+          registro._id === registroExistente._id
+            ? { ...actualizado, ...registro, loTengo: true, estado: actualizado.estado || null, libro: actualizado.libro || registro.libro }
+            : registro
+        )))
+      } else {
+        try {
+          const creado = await librosUsuarioApi.create({
+            libro: libroId,
+            estado: null,
+            loTengo: true,
+          })
+          setMisLibros((actuales) => [{
+            ...creado,
+            loTengo: true,
+            libro: creado.libro || libro,
+            estado: creado.estado || null,
+          }, ...actuales])
+        } catch (createError) {
+          if (createError.response?.status !== 409) throw createError
+          const registros = await librosUsuarioApi.list()
+          const duplicado = registros.find((registro) => (
+            String(registro.libro?._id || registro.libro?.id || '') === libroId
+          ))
+          if (!duplicado) throw createError
+          const actualizado = await librosUsuarioApi.setOwned(duplicado._id, true)
+          setMisLibros(registros.map((registro) => (
+            registro._id === duplicado._id
+              ? { ...actualizado, ...registro, loTengo: true, estado: actualizado.estado || null, libro: actualizado.libro || registro.libro }
+              : registro
+          )))
+        }
+      }
+      const registrosActualizados = await librosUsuarioApi.list()
+      setMisLibros(deduplicateReadingEntries(registrosActualizados))
+
+    } catch (error) {
+      setErrorPropiedad(error.response?.data?.error || 'No se pudo agregar el libro a los que tenés.')
+    } finally {
+      setAgregandoPropiedad('')
+    }
+  }
+
+  const quitarLibroQueTengo = async (registro) => {
+    if (agregandoPropiedad) return
+    setAgregandoPropiedad(registro._id)
+    setErrorPropiedad('')
+    try {
+      const actualizado = await librosUsuarioApi.setOwned(registro._id, false)
+      setMisLibros((actuales) => actuales.map((actual) => (
+        actual._id === registro._id
+          ? { ...actualizado, ...actual, loTengo: false, libro: actualizado.libro || actual.libro }
+          : actual
+      )))
+      const registrosActualizados = await librosUsuarioApi.list()
+      setMisLibros(deduplicateReadingEntries(registrosActualizados))
+    } catch (error) {
+      setErrorPropiedad(error.response?.data?.error || 'No se pudo quitar el libro de los que tenés.')
+    } finally {
+      setAgregandoPropiedad('')
+    }
+  }
+
+  const quitarLibro = async (registro) => {
+    if (registroEnProceso) return
+    setRegistroEnProceso(registro._id)
+    setErrorQuitarLibro('')
+    try {
+      await librosUsuarioApi.delete(registro._id)
+      setMisLibros((actuales) => actuales.filter((actual) => actual._id !== registro._id))
+    } catch (error) {
+      setErrorQuitarLibro(error.response?.data?.error || 'No se pudo quitar el libro de tu perfil.')
+    } finally {
+      setRegistroEnProceso('')
+    }
+  }
 
   return (
     <div className="profile-page">
@@ -110,6 +278,10 @@ function Profile({ usuario, onOpenProfile }) {
           <div className="profile-stat">
             <span className="stat-number">{estadoCarga === 'listo' ? favoritos : '—'}</span>
             <span>favoritos</span>
+          </div>
+          <div className="profile-stat">
+            <span className="stat-number">{estadoCarga === 'listo' ? librosQueTengo.length : '—'}</span>
+            <span>libros físicos</span>
           </div>
           <button
             aria-label={`Ver ${conexiones.seguidores.length} seguidores`}
@@ -155,26 +327,71 @@ function Profile({ usuario, onOpenProfile }) {
         <article className="detail-card">
           <span className="eyebrow">TUS GÉNEROS</span>
           <h2>Historias que te gustan</h2>
+          {errorGeneros && <p className="auth-error" role="alert">{errorGeneros}</p>}
           {favoriteGenres.length > 0
             ? (
               <div className="genre-list">
                 {favoriteGenres.map((genre) => (
-                  <span className="genre-chip" key={genre}>{genre}</span>
+                  <button
+                    aria-label={`Quitar ${traducir(genre)} de tus géneros favoritos`}
+                    className="genre-chip genre-chip-button"
+                    disabled={Boolean(generoEnProceso)}
+                    key={genre}
+                    onClick={() => cambiarGeneroFavorito(genre, false)}
+                    type="button"
+                  >
+                    {traducir(genre)} <span aria-hidden="true">×</span>
+                  </button>
                 ))}
               </div>
             )
             : <p className="detail-note">Todavía no agregaste géneros favoritos.</p>}
+          <details className="genre-add-options">
+            <summary>Agregar un género favorito</summary>
+            <div className="genre-choice-list">
+              {GENEROS_DISPONIBLES.filter((genre) => !favoriteGenres.includes(genre)).map((genre) => (
+                <button
+                  className="genre-choice"
+                  disabled={Boolean(generoEnProceso)}
+                  key={genre}
+                  onClick={() => cambiarGeneroFavorito(genre, true)}
+                  type="button"
+                >
+                  {genre}
+                </button>
+              ))}
+            </div>
+            <form className="genre-custom-form" onSubmit={agregarGeneroPersonalizado}>
+              <label htmlFor="custom-favorite-genre">Otro género</label>
+              <div>
+                <input
+                  id="custom-favorite-genre"
+                  maxLength={50}
+                  onChange={(event) => setNuevoGenero(event.target.value)}
+                  placeholder="Escribí un género"
+                  value={nuevoGenero}
+                />
+                <button
+                  className="secondary-button"
+                  disabled={Boolean(generoEnProceso)}
+                  type="submit"
+                >
+                  Agregar
+                </button>
+              </div>
+            </form>
+          </details>
         </article>
 
         <article className="detail-card activity-card">
           <span className="eyebrow">TU ACTIVIDAD</span>
           <h2>Lecturas recientes</h2>
-          {estadoCarga === 'listo' && misLibros.length > 0
+          {estadoCarga === 'listo' && registrosConLectura.length > 0
             ? (
               <ul className="profile-activity-list">
-                {misLibros.slice(0, 3).map((registro) => (
+                {registrosConLectura.slice(0, 3).map((registro) => (
                   <li key={registro._id}>
-                    <span>{registro.libro.nombre}</span>
+                    <span>{traducir(registro.libro.nombre)}</span>
                     <span>{estadosLectura[registro.estado] || 'En mi biblioteca'}</span>
                   </li>
                 ))}
@@ -193,6 +410,95 @@ function Profile({ usuario, onOpenProfile }) {
         </article>
       </section>
 
+      <section className="owned-books-section" aria-labelledby="owned-books-title">
+        <div className="profile-library-heading">
+          <div>
+            <span className="eyebrow">LIBROS EN TU CASA</span>
+            <h2 id="owned-books-title">Los tengo</h2>
+          </div>
+          {estadoCarga === 'listo' && (
+            <span className="profile-library-count">{librosQueTengo.length} libros</span>
+          )}
+        </div>
+
+        {errorPropiedad && <p className="api-message api-error" role="alert">{errorPropiedad}</p>}
+
+        <div className="owned-books-add">
+          <label htmlFor="owned-book-search">Agregar un libro que tengas</label>
+          <input
+            id="owned-book-search"
+            onChange={(event) => setBusquedaCatalogo(event.target.value)}
+            placeholder="Buscar por título, autora o género"
+            type="search"
+            value={busquedaCatalogo}
+          />
+          {busquedaCatalogo.trim() && (
+            <div className="owned-books-results">
+              {librosDisponibles.slice(0, 8).map((libro) => (
+                (() => {
+                  const libroId = String(libro._id || libro.id)
+                  const registroPropio = misLibros.find((registro) => (
+                    String(registro.libro?._id || registro.libro?.id || '') === libroId
+                    && (registro.loTengo === true || registro.loTengo === 'true')
+                  ))
+                  const esPropio = Boolean(registroPropio)
+                  return (
+                    <div className="owned-book-result" key={libro._id || libro.id}>
+                      <div>
+                        <strong>{traducir(libro.nombre)}</strong>
+                        <span>{libro.autora}</span>
+                      </div>
+                      <button
+                        className="text-button"
+                        disabled={Boolean(agregandoPropiedad)}
+                        onClick={() => (
+                          esPropio
+                            ? quitarLibroQueTengo(registroPropio)
+                            : agregarLibroQueTengo(libro)
+                        )}
+                        type="button"
+                      >
+                        {agregandoPropiedad === libroId
+                          || (registroPropio && agregandoPropiedad === registroPropio._id)
+                          ? esPropio ? 'Quitando...' : 'Agregando...'
+                          : esPropio ? 'Quitar' : 'Agregar'}
+                      </button>
+                    </div>
+                  )
+                })()
+              ))}
+              {librosDisponibles.length === 0 && (
+                <p className="detail-note">No encontramos libros disponibles con esa búsqueda.</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {estadoCarga === 'listo' && librosQueTengo.length === 0 && !busquedaCatalogo.trim() && (
+          <p className="api-message empty-library">Todavía no agregaste libros físicos.</p>
+        )}
+        {estadoCarga === 'listo' && librosQueTengo.length > 0 && !busquedaCatalogo.trim() && (
+          <div className="owned-books-list">
+            {librosQueTengo.map((registro) => (
+              <article className="owned-book-chip" key={registro._id}>
+                <div>
+                  <strong>{traducir(registro.libro.nombre)}</strong>
+                  <span>{registro.libro.autora}</span>
+                </div>
+                <button
+                  aria-label={`Quitar ${traducir(registro.libro.nombre)} de los libros que tenés`}
+                  disabled={Boolean(agregandoPropiedad)}
+                  onClick={() => quitarLibroQueTengo(registro)}
+                  type="button"
+                >
+                  {agregandoPropiedad === registro._id ? 'Quitando...' : 'Quitar'}
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section className="profile-library" aria-labelledby="profile-library-title">
         <div className="profile-library-heading">
           <div>
@@ -200,10 +506,16 @@ function Profile({ usuario, onOpenProfile }) {
             <h2 id="profile-library-title">Mis libros</h2>
           </div>
           {estadoCarga === 'listo' && (
-            <span className="profile-library-count">{misLibros.length} libros</span>
+            <span className="profile-library-count">{registrosConLectura.length} libros</span>
           )}
         </div>
 
+        {errorTraduccion && (
+          <p className="api-message api-error translation-error" role="alert">
+            No se pudieron traducir algunos títulos o géneros. {errorTraduccion}
+          </p>
+        )}
+        {errorQuitarLibro && <p className="api-message api-error" role="alert">{errorQuitarLibro}</p>}
         {estadoCarga === 'cargando' && (
           <p className="api-message" role="status">Cargando tus libros...</p>
         )}
@@ -219,14 +531,14 @@ function Profile({ usuario, onOpenProfile }) {
             </button>
           </div>
         )}
-        {estadoCarga === 'listo' && misLibros.length === 0 && (
+        {estadoCarga === 'listo' && registrosConLectura.length === 0 && (
           <p className="api-message empty-library">
             Todavía no agregaste libros a tu biblioteca. Los que guardes aparecerán acá.
           </p>
         )}
-        {estadoCarga === 'listo' && misLibros.length > 0 && (
+        {estadoCarga === 'listo' && registrosConLectura.length > 0 && (
           <div className="reading-grid">
-            {misLibros.map((registro, index) => {
+            {registrosConLectura.map((registro, index) => {
               const libro = registro.libro
               return (
                 <article className="reading-card" key={registro._id}>
@@ -235,15 +547,22 @@ function Profile({ usuario, onOpenProfile }) {
                     aria-hidden="true"
                   >
                     <span className={index % 2 === 0 ? 'cover-sun' : 'cover-moon'} />
-                    <span className="cover-title">{libro.nombre}</span>
+                    <span className="cover-title">{traducir(libro.nombre)}</span>
                     <span className="cover-author">{libro.autora}</span>
                   </div>
                   <div className="reading-info">
                     <span className="card-kicker">
                       {estadosLectura[registro.estado] || 'En mi biblioteca'}
                     </span>
-                    <h3>{libro.nombre}</h3>
+                    <h3>{traducir(libro.nombre)}</h3>
                     <p>{libro.autora}</p>
+                    {getGenres(libro.genero).length > 0 && (
+                      <div className="genre-tags">
+                        {getGenres(libro.genero).map((genero) => (
+                          <span className="card-kicker" key={genero}>{traducir(genero)}</span>
+                        ))}
+                      </div>
+                    )}
                     {(registro.diaInicio || registro.diaFin) && (
                       <div className="book-meta">
                         {registro.diaInicio && <span>Empezado: {formatDate(registro.diaInicio)}</span>}
@@ -257,6 +576,14 @@ function Profile({ usuario, onOpenProfile }) {
                         {registro.resenia.texto}
                       </p>
                     )}
+                    <button
+                      className="remove-book-button"
+                      disabled={Boolean(registroEnProceso)}
+                      onClick={() => quitarLibro(registro)}
+                      type="button"
+                    >
+                      {registroEnProceso === registro._id ? 'Quitando...' : 'Quitar de mi perfil'}
+                    </button>
                   </div>
                 </article>
               )
