@@ -174,7 +174,7 @@ function App() {
         {estadoSesion === 'anonima' && <AuthForm onAuthenticate={autenticar} />}
         {estadoSesion === 'autenticada' && (
           activeView === 'home'
-            ? <Home onShowProfile={showProfile} />
+            ? <Home />
             : activeView === 'profile'
               ? (
                 <Profile

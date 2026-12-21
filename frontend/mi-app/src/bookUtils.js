@@ -7,6 +7,20 @@ export function normalizeBookText(value) {
     .toLocaleLowerCase()
 }
 
+export function hasBookTitle(libro) {
+  const nombre = getBookTitle(libro)
+  return Boolean(nombre) && !/^nan$/i.test(nombre)
+}
+
+export function getBookTitle(libro) {
+  return typeof libro?.nombre === 'string' ? libro.nombre.trim() : ''
+}
+
+export function getBookAuthorLabel(libro) {
+  const autora = typeof libro?.autora === 'string' ? libro.autora.trim() : ''
+  return autora && !/^nan$/i.test(autora) ? autora : ''
+}
+
 export function getGenres(value) {
   if (Array.isArray(value)) {
     return [...new Set(value.flatMap((genre) => getGenres(genre)).filter(Boolean))]

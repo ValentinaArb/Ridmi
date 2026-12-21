@@ -24,10 +24,6 @@ export const authApi = {
   me: (config) => getData(api.get('/auth/me', config)),
 }
 
-export const traduccionesApi = {
-  toSpanish: (texts, config) => getData(api.post('/traducciones/es', { texts }, config)),
-}
-
 export const librosApi = {
   list: (config) => getData(api.get('/libros', config)),
   listPaginated: (params, config) => getData(api.get('/libros/paginados', { ...config, params })),

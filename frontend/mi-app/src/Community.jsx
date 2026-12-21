@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { usuariosApi } from './api.js'
-import { deduplicateReadingEntries, getGenres } from './bookUtils.js'
-import { useTranslatedTexts } from './useTranslatedTexts.js'
+import {
+  deduplicateReadingEntries,
+  getBookAuthorLabel,
+  getBookTitle,
+  getGenres,
+} from './bookUtils.js'
 import BookCover from './BookCover.jsx'
 
 const estadosLectura = {
@@ -44,11 +48,6 @@ function Community({ usuarioActual, initialProfileId = '' }) {
   const [estadoPerfil, setEstadoPerfil] = useState('inicial')
   const [usuarioActualizando, setUsuarioActualizando] = useState('')
   const [reintentoPerfil, setReintentoPerfil] = useState(0)
-  const textosParaTraducir = (perfil?.libros || []).flatMap((registro) => (
-    registro.libro ? [registro.libro.nombre, ...getGenres(registro.libro.genero)] : []
-  ))
-  const { traducir, error: errorTraduccion } = useTranslatedTexts(textosParaTraducir)
-
   useEffect(() => {
     if (!perfilId) return undefined
 
@@ -207,12 +206,13 @@ function Community({ usuarioActual, initialProfileId = '' }) {
                 <span className="card-kicker">
                   {mostrarDetallesLectura ? estadosLectura[registro.estado] : 'Lo tiene'}
                 </span>
-                <h3>{traducir(registro.libro.nombre)}</h3>
-                <p>{registro.libro.autora}</p>
+                <h3>{getBookTitle(registro.libro) || 'Título no disponible'}</h3>
+                {getBookAuthorLabel(registro.libro)
+                  && <p>{getBookAuthorLabel(registro.libro)}</p>}
                 {getGenres(registro.libro.genero).length > 0 && (
                   <div className="genre-tags">
                     {getGenres(registro.libro.genero).map((genero) => (
-                      <span className="card-kicker" key={genero}>{traducir(genero)}</span>
+                      <span className="card-kicker" key={genero}>{genero}</span>
                     ))}
                   </div>
                 )}
@@ -394,11 +394,6 @@ function Community({ usuarioActual, initialProfileId = '' }) {
           {estadoPerfil === 'listo' && perfil && (
             <>
               {error && <p className="api-message api-error" role="alert">{error}</p>}
-              {errorTraduccion && (
-                <p className="api-message api-error translation-error" role="alert">
-                  No se pudieron traducir algunos títulos o géneros. {errorTraduccion}
-                </p>
-              )}
               <header className="community-profile-header">
                 <div>
                   <span className="eyebrow">PERFIL LECTOR</span>

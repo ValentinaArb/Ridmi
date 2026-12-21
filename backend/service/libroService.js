@@ -13,8 +13,8 @@ export class LibroService {
         return this.repository.findAll();
     }
 
-    findPaginated(pagina, limitePorPagina) {
-        return this.repository.findPaginated(pagina, limitePorPagina);
+    findPaginated(pagina, limitePorPagina, busqueda) {
+        return this.repository.findPaginated(pagina, limitePorPagina, busqueda);
     }
 
     findById(id) {

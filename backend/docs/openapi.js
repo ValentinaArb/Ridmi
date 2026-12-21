@@ -37,6 +37,13 @@ const paginationParameters = [
         schema: { type: "integer", minimum: 1, default: 10 }
     }
 ];
+const bookSearchParameter = {
+    name: "q",
+    in: "query",
+    required: false,
+    description: "Buscar libros por título, autora o género",
+    schema: { type: "string" }
+};
 
 const authRequirement = (tag) => tag === "Libros de usuario"
     ? { security: [{ cookieAuth: [] }] }
@@ -75,7 +82,9 @@ const createCrudPaths = ({ path, tag, operationPrefix, schemaName, inputSchemaNa
             tags: [tag],
             summary: `Listar ${tag.toLowerCase()} paginados`,
             operationId: `listar${operationPrefix}Paginados`,
-            parameters: paginationParameters,
+            parameters: tag === "Libros"
+                ? [...paginationParameters, bookSearchParameter]
+                : paginationParameters,
             responses: {
                 200: jsonResponse("Página obtenida correctamente", {
                     type: "object",
@@ -466,46 +475,6 @@ const openApiDocument = {
                     200: jsonResponse("Género quitado", {
                         $ref: "#/components/schemas/Usuario"
                     })
-                }
-            }
-        },
-        "/traducciones/es": {
-            post: {
-                security: [{ cookieAuth: [] }],
-                tags: ["Traducciones"],
-                summary: "Traducir textos al español",
-                operationId: "traducirAlEspanol",
-                requestBody: {
-                    required: true,
-                    content: {
-                        "application/json": {
-                            schema: {
-                                type: "object",
-                                properties: {
-                                    texts: {
-                                        type: "array",
-                                        minItems: 1,
-                                        maxItems: 100,
-                                        items: { type: "string", maxLength: 500 }
-                                    }
-                                },
-                                required: ["texts"]
-                            }
-                        }
-                    }
-                },
-                responses: {
-                    200: jsonResponse("Textos traducidos", {
-                        type: "object",
-                        properties: {
-                            traducciones: {
-                                type: "array",
-                                items: { type: "string" }
-                            }
-                        },
-                        required: ["traducciones"]
-                    }),
-                    503: { description: "Google Translate no está configurado" }
                 }
             }
         },

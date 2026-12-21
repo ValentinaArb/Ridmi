@@ -5,7 +5,6 @@ import authRoute from "./authRoute.js";
 import libroRoute from "./libroRoute.js";
 import libroUsuarioRoute from "./libroUsuarioRoute.js";
 import reseniaRoute from "./reseniaRoute.js";
-import traduccionRoute from "./traduccionRoute.js";
 import usuarioRoute from "./usuarioRoute.js";
 
 const route = express.Router();
@@ -16,7 +15,6 @@ route.use("/auth", authRoute);
 route.use("/libros", libroRoute);
 route.use("/libros-usuario", libroUsuarioRoute);
 route.use("/resenias", reseniaRoute);
-route.use("/traducciones", traduccionRoute);
 route.use("/usuarios", usuarioRoute);
 
 export default route;

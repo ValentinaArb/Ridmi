@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { librosApi, librosUsuarioApi, usuariosApi } from './api.js'
 import BookCover from './BookCover.jsx'
-import { deduplicateBooks, deduplicateReadingEntries, getGenres } from './bookUtils.js'
+import {
+  deduplicateBooks,
+  deduplicateReadingEntries,
+  getBookAuthorLabel,
+  getBookTitle,
+  getGenres,
+} from './bookUtils.js'
 import { GENEROS_DISPONIBLES } from './genres.js'
-import { useTranslatedTexts } from './useTranslatedTexts.js'
 
 const TAMANIO_PAGINA_CATALOGO = 24
 
@@ -40,24 +45,17 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
   const [totalCatalogo, setTotalCatalogo] = useState(0)
   const [cambiandoPaginaCatalogo, setCambiandoPaginaCatalogo] = useState(false)
   const [errorPaginacionCatalogo, setErrorPaginacionCatalogo] = useState('')
+  const ultimaBusquedaCatalogo = useRef('')
   const [busquedaCatalogo, setBusquedaCatalogo] = useState('')
   const [agregandoPropiedad, setAgregandoPropiedad] = useState('')
   const [errorPropiedad, setErrorPropiedad] = useState('')
-  const textosParaTraducir = [
-    ...favoriteGenres,
-    ...catalogo.flatMap((libro) => [libro.nombre, ...getGenres(libro.genero)]),
-    ...misLibros.flatMap((registro) => (
-      registro.libro ? [registro.libro.nombre, ...getGenres(registro.libro.genero)] : []
-    )),
-  ]
-  const { traducir, error: errorTraduccion } = useTranslatedTexts(textosParaTraducir)
-
   useEffect(() => {
     const controller = new AbortController()
 
     async function cargarMisLibros() {
       setEstadoCarga('cargando')
       setErrorCarga('')
+      ultimaBusquedaCatalogo.current = ''
       try {
         const [registros, paginaLibros] = await Promise.all([
           librosUsuarioApi.list({ signal: controller.signal }),
@@ -90,6 +88,42 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
     return () => controller.abort()
   }, [reintento])
 
+  useEffect(() => {
+    if (estadoCarga !== 'listo') return undefined
+    const termino = busquedaCatalogo.trim()
+    if (ultimaBusquedaCatalogo.current === termino) return undefined
+    ultimaBusquedaCatalogo.current = termino
+
+    const controller = new AbortController()
+    const timeout = setTimeout(async () => {
+      setCambiandoPaginaCatalogo(true)
+      setErrorPaginacionCatalogo('')
+      try {
+        const resultado = await librosApi.listPaginated({
+          pagina: 1,
+          limitePorPagina: TAMANIO_PAGINA_CATALOGO,
+          q: termino,
+        }, { signal: controller.signal })
+        if (!Array.isArray(resultado.objetos) || typeof resultado.totalObjetos !== 'number') {
+          throw new Error('El servidor devolvió una página de libros inesperada.')
+        }
+        setCatalogo(deduplicateBooks(resultado.objetos))
+        setPaginaCatalogo(1)
+        setTotalCatalogo(resultado.totalObjetos)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setErrorPaginacionCatalogo(error.response?.data?.error || error.message)
+      } finally {
+        if (!controller.signal.aborted) setCambiandoPaginaCatalogo(false)
+      }
+    }, 250)
+
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [busquedaCatalogo, estadoCarga])
+
   const cambiarPaginaCatalogo = async (nuevaPagina) => {
     const totalPaginas = Math.ceil(totalCatalogo / TAMANIO_PAGINA_CATALOGO)
     if (cambiandoPaginaCatalogo || nuevaPagina < 1 || nuevaPagina > totalPaginas) return
@@ -99,6 +133,7 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
       const resultado = await librosApi.listPaginated({
         pagina: nuevaPagina,
         limitePorPagina: TAMANIO_PAGINA_CATALOGO,
+        q: busquedaCatalogo.trim(),
       })
       if (!Array.isArray(resultado.objetos) || typeof resultado.totalObjetos !== 'number') {
         throw new Error('El servidor devolvió una página de libros inesperada.')
@@ -374,14 +409,14 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
               <div className="genre-list">
                 {favoriteGenres.map((genre) => (
                   <button
-                    aria-label={`Quitar ${traducir(genre)} de tus géneros favoritos`}
+                    aria-label={`Quitar ${genre} de tus géneros favoritos`}
                     className="genre-chip genre-chip-button"
                     disabled={Boolean(generoEnProceso)}
                     key={genre}
                     onClick={() => cambiarGeneroFavorito(genre, false)}
                     type="button"
                   >
-                    {traducir(genre)} <span aria-hidden="true">×</span>
+                    {genre} <span aria-hidden="true">×</span>
                   </button>
                 ))}
               </div>
@@ -432,7 +467,7 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
               <ul className="profile-activity-list">
                 {registrosConLectura.slice(0, 3).map((registro) => (
                   <li key={registro._id}>
-                    <span>{traducir(registro.libro.nombre)}</span>
+                    <span>{getBookTitle(registro.libro) || 'Título no disponible'}</span>
                     <span>{estadosLectura[registro.estado] || 'En mi biblioteca'}</span>
                   </li>
                 ))}
@@ -487,8 +522,8 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
                     <div className="owned-book-result" key={libro._id || libro.id}>
                     <BookCover compact index={0} libro={libro} />
                       <div>
-                        <strong>{traducir(libro.nombre)}</strong>
-                        <span>{libro.autora}</span>
+                        <strong>{getBookTitle(libro) || 'Título no disponible'}</strong>
+                        {getBookAuthorLabel(libro) && <span>{getBookAuthorLabel(libro)}</span>}
                       </div>
                       <button
                         className="text-button"
@@ -553,11 +588,12 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
               <article className="owned-book-chip" key={registro._id}>
                 <BookCover compact index={0} libro={registro.libro} />
                 <div>
-                  <strong>{traducir(registro.libro.nombre)}</strong>
-                  <span>{registro.libro.autora}</span>
+                  <strong>{getBookTitle(registro.libro) || 'Título no disponible'}</strong>
+                  {getBookAuthorLabel(registro.libro)
+                    && <span>{getBookAuthorLabel(registro.libro)}</span>}
                 </div>
                 <button
-                  aria-label={`Quitar ${traducir(registro.libro.nombre)} de los libros que tenés`}
+                  aria-label={`Quitar ${getBookTitle(registro.libro) || 'Título no disponible'} de los libros que tenés`}
                   disabled={Boolean(agregandoPropiedad)}
                   onClick={() => quitarLibroQueTengo(registro)}
                   type="button"
@@ -581,11 +617,6 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
           )}
         </div>
 
-        {errorTraduccion && (
-          <p className="api-message api-error translation-error" role="alert">
-            No se pudieron traducir algunos títulos o géneros. {errorTraduccion}
-          </p>
-        )}
         {errorQuitarLibro && <p className="api-message api-error" role="alert">{errorQuitarLibro}</p>}
         {estadoCarga === 'cargando' && (
           <p className="api-message" role="status">Cargando tus libros...</p>
@@ -618,12 +649,12 @@ function Profile({ usuario, onOpenProfile, onUsuarioUpdate }) {
                     <span className="card-kicker">
                       {estadosLectura[registro.estado] || 'En mi biblioteca'}
                     </span>
-                    <h3>{traducir(libro.nombre)}</h3>
-                    <p>{libro.autora}</p>
+                    <h3>{getBookTitle(libro) || 'Título no disponible'}</h3>
+                    {getBookAuthorLabel(libro) && <p>{getBookAuthorLabel(libro)}</p>}
                     {getGenres(libro.genero).length > 0 && (
                       <div className="genre-tags">
                         {getGenres(libro.genero).map((genero) => (
-                          <span className="card-kicker" key={genero}>{traducir(genero)}</span>
+                          <span className="card-kicker" key={genero}>{genero}</span>
                         ))}
                       </div>
                     )}
