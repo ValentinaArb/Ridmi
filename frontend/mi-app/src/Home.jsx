@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { librosApi, librosUsuarioApi } from './api.js'
 import BookCover from './BookCover.jsx'
 import {
-  deduplicateBooks,
   getBookAuthorLabel,
   getBookTitle,
   getGenres,
@@ -10,11 +9,11 @@ import {
 } from './bookUtils.js'
 
 const estadosLectura = [
-  { value: 'pendiente', label: 'Quiero leer' },
-  { value: 'leyendo', label: 'Estoy leyendo' },
-  { value: 'terminado', label: 'Ya lo leí' },
+  { value: 'pendiente', label: 'quiero leer' },
+  { value: 'leyendo', label: 'leyendo' },
+  { value: 'terminado', label: 'leído' },
 ]
-const TAMANIO_PAGINA_LIBROS = 24
+const TAMANIO_PAGINA_LIBROS = 50
 
 const filtrosIniciales = {
   generos: [],
@@ -86,11 +85,14 @@ function Home() {
   const [filtros, setFiltros] = useState(filtrosIniciales)
   const [libroSeleccionado, setLibroSeleccionado] = useState(null)
   const [registroSeleccionado, setRegistroSeleccionado] = useState(null)
-  const [estadoFormulario, setEstadoFormulario] = useState('pendiente')
   const [diaInicio, setDiaInicio] = useState('')
   const [diaFin, setDiaFin] = useState('')
   const [textoResenia, setTextoResenia] = useState('')
   const [cantidadEstrellas, setCantidadEstrellas] = useState('')
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false)
+  const [menuEstadoAbierto, setMenuEstadoAbierto] = useState('')
+  const [estadosSeleccionados, setEstadosSeleccionados] = useState({})
+  const [guardandoEstado, setGuardandoEstado] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [errorAccion, setErrorAccion] = useState('')
   const ultimaBusquedaCatalogo = useRef('')
@@ -116,7 +118,7 @@ function Home() {
           || !Array.isArray(registros)) {
           throw new Error('El servidor devolvió una respuesta inesperada.')
         }
-        setLibros(deduplicateBooks(paginaCatalogo.objetos.filter(hasBookTitle)))
+        setLibros(paginaCatalogo.objetos.filter(hasBookTitle))
         setPaginaLibros(1)
         setTotalLibros(paginaCatalogo.totalObjetos)
         setErrorPaginacionLibros('')
@@ -152,7 +154,7 @@ function Home() {
         if (!Array.isArray(resultado.objetos) || typeof resultado.totalObjetos !== 'number') {
           throw new Error('El servidor devolvió una página de libros inesperada.')
         }
-        setLibros(deduplicateBooks(resultado.objetos.filter(hasBookTitle)))
+        setLibros(resultado.objetos.filter(hasBookTitle))
         setPaginaLibros(1)
         setTotalLibros(resultado.totalObjetos)
       } catch (error) {
@@ -183,7 +185,7 @@ function Home() {
       if (!Array.isArray(resultado.objetos) || typeof resultado.totalObjetos !== 'number') {
         throw new Error('El servidor devolvió una página de libros inesperada.')
       }
-      setLibros(deduplicateBooks(resultado.objetos.filter(hasBookTitle)))
+      setLibros(resultado.objetos.filter(hasBookTitle))
       setPaginaLibros(nuevaPagina)
       setTotalLibros(resultado.totalObjetos)
     } catch (error) {
@@ -192,11 +194,6 @@ function Home() {
       setCambiandoPaginaLibros(false)
     }
   }
-
-  const librosEnMiLista = useMemo(
-    () => new Set(misLibros.map(getLibroId)),
-    [misLibros],
-  )
 
   const librosParaOpciones = useMemo(
     () => [
@@ -220,10 +217,9 @@ function Home() {
 
   const librosParaDescubrir = useMemo(
     () => libros
-      .filter((libro) => !librosEnMiLista.has(String(libro._id || libro.id)))
       .filter((libro) => matchesSearch(libro, busqueda))
       .filter((libro) => matchesFilters(libro, filtros)),
-    [libros, librosEnMiLista, busqueda, filtros],
+    [libros, busqueda, filtros],
   )
 
   const misLibrosFiltrados = useMemo(
@@ -239,7 +235,6 @@ function Home() {
   const abrirFormulario = (libro, registro = null) => {
     setLibroSeleccionado(libro)
     setRegistroSeleccionado(registro)
-    setEstadoFormulario(registro?.estado || 'pendiente')
     setDiaInicio(formatDate(registro?.diaInicio))
     setDiaFin(formatDate(registro?.diaFin))
     setTextoResenia(registro?.resenia?.texto || '')
@@ -254,24 +249,74 @@ function Home() {
     setErrorAccion('')
   }
 
-  const guardarLibro = async (event) => {
-    event.preventDefault()
+  const cambiarEstadoRapido = async (libro, nuevoEstado, registro = null) => {
+    if (guardandoEstado) return
+    const libroId = String(libro._id || libro.id)
+    setGuardandoEstado(libroId)
+    setErrorAccion('')
+
+    try {
+      if (registro) {
+        const resultado = await librosUsuarioApi.update(registro._id, {
+          libro: libroId,
+          estado: nuevoEstado,
+          diaInicio: registro.diaInicio || null,
+          diaFin: registro.diaFin || null,
+          resenia: registro.resenia || null,
+        })
+        setMisLibros((registros) => registros.map((actual) => (
+          actual._id === registro._id ? { ...resultado, libro } : actual
+        )))
+      } else {
+        const resultado = await librosUsuarioApi.create({
+          libro: libroId,
+          estado: nuevoEstado,
+          diaInicio: null,
+          diaFin: null,
+          resenia: null,
+        })
+        setMisLibros((registros) => [...registros, { ...resultado, libro }])
+      }
+    } catch (error) {
+      setErrorAccion(error.response?.data?.error || 'No se pudo cambiar el estado del libro.')
+    } finally {
+      setGuardandoEstado('')
+      setMenuEstadoAbierto('')
+    }
+  }
+
+  const seleccionarEstado = (libroId, nuevoEstado) => {
+    setEstadosSeleccionados((actuales) => ({ ...actuales, [libroId]: nuevoEstado }))
+    setMenuEstadoAbierto('')
+  }
+
+  const guardarEstadoSeleccionado = (libro, nuevoEstado, registro = null) => {
+    if (nuevoEstado === 'terminado') {
+      abrirFormulario(libro, registro)
+      return
+    }
+    cambiarEstadoRapido(libro, nuevoEstado, registro)
+  }
+
+  const guardarLibro = async (event, omitirDetalles = false) => {
+    event?.preventDefault()
     if (!libroSeleccionado) return
 
     setGuardando(true)
     setErrorAccion('')
-    const esLeido = estadoFormulario === 'terminado'
-    const resenia = esLeido && (textoResenia.trim() || cantidadEstrellas !== '')
-      ? {
+    const resenia = omitirDetalles
+      ? registroSeleccionado?.resenia || null
+      : (textoResenia.trim() || cantidadEstrellas !== '')
+        ? {
           ...(textoResenia.trim() ? { texto: textoResenia.trim() } : {}),
           ...(cantidadEstrellas !== '' ? { cantidadEstrellas: Number(cantidadEstrellas) } : {}),
         }
-      : null
+        : null
     const datos = {
       libro: libroSeleccionado._id || libroSeleccionado.id,
-      estado: estadoFormulario,
-      diaInicio: esLeido && diaInicio ? diaInicio : null,
-      diaFin: esLeido && diaFin ? diaFin : null,
+      estado: 'terminado',
+      diaInicio: omitirDetalles ? registroSeleccionado?.diaInicio || null : diaInicio || null,
+      diaFin: omitirDetalles ? registroSeleccionado?.diaFin || null : diaFin || null,
       resenia,
     }
 
@@ -287,9 +332,12 @@ function Home() {
             ))
           : [...registros, registroGuardado]
       ))
+      setEstadosSeleccionados((actuales) => ({
+        ...actuales,
+        [String(libroSeleccionado._id || libroSeleccionado.id)]: 'terminado',
+      }))
       setLibroSeleccionado(null)
       setRegistroSeleccionado(null)
-      setSeccion('mis-libros')
     } catch (error) {
       setErrorAccion(error.response?.data?.error || 'No se pudo guardar el libro. Intentá de nuevo.')
     } finally {
@@ -352,9 +400,20 @@ function Home() {
               value={busqueda}
             />
           </label>
+          <button
+            aria-label="Mostrar filtros"
+            aria-expanded={filtrosAbiertos}
+            className="home-filter-button"
+            onClick={() => setFiltrosAbiertos((actual) => !actual)}
+            type="button"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16M7 12h10M10 18h4" />
+            </svg>
+          </button>
         </div>
 
-        <div className="library-layout">
+        <div className={filtrosAbiertos ? 'library-layout filters-open' : 'library-layout'}>
           <div className="library-results">
             <div className="library-tabs" role="tablist" aria-label="Secciones de tu biblioteca">
           <button
@@ -377,6 +436,9 @@ function Home() {
           </button>
             </div>
 
+            {errorAccion && !libroSeleccionado && (
+              <p className="api-message api-error" role="alert">{errorAccion}</p>
+            )}
             {estadoCarga === 'cargando' && (
               <p className="api-message" role="status">Cargando tu biblioteca...</p>
             )}
@@ -406,9 +468,74 @@ function Home() {
                   ? librosVisibles.map((libro, index) => {
                     const paginas = getPositiveNumber(libro.cantidadPaginas)
                     const estrellas = getPositiveNumber(libro.estrellasPromedio)
+                    const libroId = String(libro._id || libro.id)
+                    const registroExistente = misLibros.find((registro) => getLibroId(registro) === libroId)
+                    const estadoElegido = estadosSeleccionados[libroId]
+                      || registroExistente?.estado
+                      || 'pendiente'
+                    const etiquetaEstado = estadosLectura.find(
+                      (estado) => estado.value === estadoElegido,
+                    )?.label || estadosLectura[0].label
                     return (
                       <article className="reading-card" key={libro._id || libro.id}>
-                        <BookCover index={index} libro={libro} />
+                        <div className="cover-hover-wrap">
+                          <BookCover index={index} libro={libro} />
+                          {registroExistente && (
+                            <span className="book-status-badge">
+                              En: {estadosLectura.find(
+                                (estado) => estado.value === registroExistente.estado,
+                              )?.label || estadosLectura[0].label}
+                            </span>
+                          )}
+                          <div className="cover-hover-actions">
+                            <div className="cover-status-menu">
+                              <button
+                                aria-expanded={menuEstadoAbierto === libroId}
+                                className="cover-status-button"
+                                disabled={Boolean(guardandoEstado)}
+                                onClick={() => setMenuEstadoAbierto((actual) => (
+                                  actual === libroId ? '' : libroId
+                                ))}
+                                type="button"
+                              >
+                                {etiquetaEstado}
+                                <span aria-hidden="true">{menuEstadoAbierto === libroId ? '⌃' : '⌄'}</span>
+                              </button>
+                              {menuEstadoAbierto === libroId && (
+                                <div className="cover-status-options" role="menu">
+                                  {estadosLectura.map((estado) => (
+                                    <button
+                                      className={estadoElegido === estado.value ? 'selected' : ''}
+                                      disabled={Boolean(guardandoEstado)}
+                                      key={estado.value}
+                                      onClick={() => seleccionarEstado(libroId, estado.value)}
+                                      role="menuitem"
+                                      type="button"
+                                    >
+                                      {estado.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              aria-label={`Guardar como ${etiquetaEstado}`}
+                              className="cover-detail-button"
+                              disabled={Boolean(guardandoEstado)}
+                              onClick={() => guardarEstadoSeleccionado(
+                                libro,
+                                estadoElegido,
+                                registroExistente,
+                              )}
+                              title={`Guardar como ${etiquetaEstado}`}
+                              type="button"
+                            >
+                              <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M5 3v18M5 4h10l-2.5 5L15 14H5" />
+                              </svg>
+                            </button>
+                          </div>
+                        </div>
                         <div className="reading-info">
                           {getGenres(libro.genero).length > 0 ? (
                             <div className="genre-tags">
@@ -432,7 +559,7 @@ function Home() {
                           <button
                             className="text-button"
                             type="button"
-                            onClick={() => abrirFormulario(libro)}
+                            onClick={() => guardarEstadoSeleccionado(libro, 'pendiente')}
                           >
                             Agregar a mis libros <span aria-hidden="true">→</span>
                           </button>
@@ -442,12 +569,68 @@ function Home() {
                   })
                   : librosVisibles.map((registro, index) => {
                       const libro = registro.libro
+                      const libroId = getLibroId(registro)
+                      const estadoElegido = estadosSeleccionados[libroId] || registro.estado
+                      const etiquetaEstado = estadosLectura.find(
+                        (estado) => estado.value === estadoElegido,
+                      )?.label || estadosLectura[0].label
                       return (
                         <article className="reading-card" key={registro._id}>
-                          <BookCover index={index} libro={libro} />
+                          <div className="cover-hover-wrap">
+                            <BookCover index={index} libro={libro} />
+                            <span className="book-status-badge">
+                              En: {estadosLectura.find(
+                                (estado) => estado.value === registro.estado,
+                              )?.label || estadosLectura[0].label}
+                            </span>
+                            <div className="cover-hover-actions">
+                              <div className="cover-status-menu">
+                                <button
+                                  aria-expanded={menuEstadoAbierto === libroId}
+                                  className="cover-status-button"
+                                  disabled={Boolean(guardandoEstado)}
+                                  onClick={() => setMenuEstadoAbierto((actual) => (
+                                    actual === libroId ? '' : libroId
+                                  ))}
+                                  type="button"
+                                >
+                                  {etiquetaEstado}
+                                  <span aria-hidden="true">{menuEstadoAbierto === libroId ? '⌃' : '⌄'}</span>
+                                </button>
+                                {menuEstadoAbierto === libroId && (
+                                  <div className="cover-status-options" role="menu">
+                                    {estadosLectura.map((estado) => (
+                                      <button
+                                        className={estadoElegido === estado.value ? 'selected' : ''}
+                                        disabled={Boolean(guardandoEstado)}
+                                        key={estado.value}
+                                        onClick={() => seleccionarEstado(libroId, estado.value)}
+                                        role="menuitem"
+                                        type="button"
+                                      >
+                                        {estado.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                aria-label={`Guardar como ${etiquetaEstado}`}
+                                className="cover-detail-button"
+                                disabled={Boolean(guardandoEstado)}
+                                onClick={() => guardarEstadoSeleccionado(libro, estadoElegido, registro)}
+                                title={`Guardar como ${etiquetaEstado}`}
+                                type="button"
+                              >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                  <path d="M5 3v18M5 4h10l-2.5 5L15 14H5" />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
                           <div className="reading-info">
                             <span className="card-kicker">
-                              {estadosLectura.find((estado) => estado.value === registro.estado)?.label}
+                              {etiquetaEstado}
                             </span>
                             <h3>{getBookTitle(libro) || 'Título no disponible'}</h3>
                             {getGenres(libro.genero).length > 0 && (
@@ -475,7 +658,7 @@ function Home() {
                               <button
                                 className="text-button"
                                 type="button"
-                                onClick={() => abrirFormulario(libro, registro)}
+                                onClick={() => guardarEstadoSeleccionado(libro, estadoElegido, registro)}
                               >
                                 Cambiar estado
                               </button>
@@ -671,74 +854,58 @@ function Home() {
             </p>
 
             <form className="book-form" onSubmit={guardarLibro}>
+              <div className="date-fields">
+                <label>
+                  Empecé a leer <span>(opcional)</span>
+                  <input
+                    onChange={(event) => setDiaInicio(event.target.value)}
+                    type="date"
+                    value={diaInicio}
+                  />
+                </label>
+                <label>
+                  Terminé de leer <span>(opcional)</span>
+                  <input
+                    onChange={(event) => setDiaFin(event.target.value)}
+                    type="date"
+                    value={diaFin}
+                  />
+                </label>
+              </div>
               <label>
-                Estado de lectura
+                Estrellas <span>(opcional)</span>
                 <select
-                  onChange={(event) => setEstadoFormulario(event.target.value)}
-                  value={estadoFormulario}
+                  onChange={(event) => setCantidadEstrellas(event.target.value)}
+                  value={cantidadEstrellas}
                 >
-                  {estadosLectura.map((estado) => (
-                    <option key={estado.value} value={estado.value}>{estado.label}</option>
+                  <option value="">Sin puntuación</option>
+                  {[5, 4, 3, 2, 1].map((stars) => (
+                    <option key={stars} value={stars}>{stars} {stars === 1 ? 'estrella' : 'estrellas'}</option>
                   ))}
                 </select>
               </label>
-
-              {estadoFormulario === 'terminado' && (
-                <>
-                  <div className="date-fields">
-                    <label>
-                      Empecé a leer <span>(opcional)</span>
-                      <input
-                        onChange={(event) => setDiaInicio(event.target.value)}
-                        type="date"
-                        value={diaInicio}
-                      />
-                    </label>
-                    <label>
-                      Terminé de leer <span>(opcional)</span>
-                      <input
-                        onChange={(event) => setDiaFin(event.target.value)}
-                        type="date"
-                        value={diaFin}
-                      />
-                    </label>
-                  </div>
-                  <label>
-                    Estrellas <span>(opcional)</span>
-                    <select
-                      onChange={(event) => setCantidadEstrellas(event.target.value)}
-                      value={cantidadEstrellas}
-                    >
-                      <option value="">Sin puntuación</option>
-                      {[5, 4, 3, 2, 1].map((stars) => (
-                        <option key={stars} value={stars}>{stars} {stars === 1 ? 'estrella' : 'estrellas'}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Reseña <span>(opcional)</span>
-                    <textarea
-                      onChange={(event) => setTextoResenia(event.target.value)}
-                      placeholder="¿Qué te pareció?"
-                      rows="3"
-                      value={textoResenia}
-                    />
-                  </label>
-                </>
-              )}
+              <label>
+                Sinopsis o reseña <span>(opcional)</span>
+                <textarea
+                  onChange={(event) => setTextoResenia(event.target.value)}
+                  placeholder="¿Qué te pareció?"
+                  rows="3"
+                  value={textoResenia}
+                />
+              </label>
 
               {errorAccion && <p className="auth-error" role="alert">{errorAccion}</p>}
               <div className="modal-actions">
                 <button
                   className="secondary-button"
                   disabled={guardando}
-                  onClick={cerrarFormulario}
+                  onClick={() => guardarLibro(null, true)}
                   type="button"
                 >
-                  Cancelar
+                  Omitir
                 </button>
                 <button className="primary-button" disabled={guardando} type="submit">
-                  {guardando ? 'Guardando...' : 'Guardar en mis libros'}
+                  {guardando ? 'Guardando...' : 'Guardar'}
                 </button>
               </div>
             </form>

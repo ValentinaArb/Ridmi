@@ -3,6 +3,7 @@ import { authApi } from './api.js'
 import Community from './Community.jsx'
 import AuthForm from './AuthForm.jsx'
 import Home from './Home.jsx'
+import Library from './Library.jsx'
 import Profile from './Profile.jsx'
 import './App.css'
 
@@ -23,6 +24,30 @@ function ThemeIcon({ theme }) {
   )
 }
 
+function NavIcon({ view }) {
+  if (view === 'home') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 11.5 12 4l9 7.5" />
+        <path d="M5.5 10.5V20h13v-9.5M9 20v-6h6v6" />
+      </svg>
+    )
+  }
+  if (view === 'profile') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="8" r="4" />
+        <path d="M5 21c.5-4.2 3-6.5 7-6.5s6.5 2.3 7 6.5" />
+      </svg>
+    )
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5.5h16v13H4zM9 5.5v13M15 5.5v13" />
+    </svg>
+  )
+}
+
 function App() {
   const [activeView, setActiveView] = useState('home')
   const [theme, setTheme] = useState(() => {
@@ -34,6 +59,7 @@ function App() {
   const [estadoSesion, setEstadoSesion] = useState('comprobando')
   const [errorConexion, setErrorConexion] = useState('')
   const [reintentoSesion, setReintentoSesion] = useState(0)
+  const [visitaHome, setVisitaHome] = useState(0)
   const [perfilComunidadInicial, setPerfilComunidadInicial] = useState('')
   const [visitaComunidad, setVisitaComunidad] = useState(0)
 
@@ -85,7 +111,11 @@ function App() {
     }
   }
 
-  const showHome = () => setActiveView('home')
+  const showHome = () => {
+    setActiveView('home')
+    setVisitaHome((actual) => actual + 1)
+  }
+  const showLibrary = () => setActiveView('library')
   const showProfile = () => setActiveView('profile')
   const showCommunity = () => {
     setPerfilComunidadInicial('')
@@ -108,7 +138,8 @@ function App() {
               <span />
               <span />
             </span>
-            <span>ridmi</span>
+            <span className="brand-name">Ridmi</span>
+            <span className="brand-home">| Inicio</span>
           </button>
 
           {usuario && (
@@ -118,24 +149,40 @@ function App() {
                 type="button"
                 onClick={showHome}
                 aria-current={activeView === 'home' ? 'page' : undefined}
+                title="Inicio"
               >
-                Biblioteca
+                <NavIcon view="home" />
+              </button>
+              <button
+                className={activeView === 'library' ? 'nav-link active' : 'nav-link'}
+                type="button"
+                title="Biblioteca"
+                onClick={showLibrary}
+                aria-current={activeView === 'library' ? 'page' : undefined}
+              >
+                <NavIcon view="library" />
+              </button>
+              <button
+                className={activeView === 'profile' ? 'nav-link active' : 'nav-link'}
+                type="button"
+                onClick={showCommunity}
+                aria-current={activeView === 'community' ? 'page' : undefined}
+                title="Comunidad"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="9" cy="8" r="3" />
+                  <circle cx="17" cy="9" r="2.5" />
+                  <path d="M3.5 19c.5-3.8 2.6-6 5.5-6s5 2.2 5.5 6M14 14c1.2-1.2 2.5-1.8 4-1.8 2.2 0 3.7 1.7 4 4.8" />
+                </svg>
               </button>
               <button
                 className={activeView === 'profile' ? 'nav-link active' : 'nav-link'}
                 type="button"
                 onClick={showProfile}
                 aria-current={activeView === 'profile' ? 'page' : undefined}
+                title="Perfil"
               >
-                Perfil
-              </button>
-              <button
-                className={activeView === 'community' ? 'nav-link active' : 'nav-link'}
-                type="button"
-                onClick={showCommunity}
-                aria-current={activeView === 'community' ? 'page' : undefined}
-              >
-                Comunidad
+                <NavIcon view="profile" />
               </button>
               <button className="logout-button" type="button" onClick={cerrarSesion}>
                 Salir
@@ -174,7 +221,9 @@ function App() {
         {estadoSesion === 'anonima' && <AuthForm onAuthenticate={autenticar} />}
         {estadoSesion === 'autenticada' && (
           activeView === 'home'
-            ? <Home />
+            ? <Home key={visitaHome} />
+            : activeView === 'library'
+              ? <Library />
             : activeView === 'profile'
               ? (
                 <Profile

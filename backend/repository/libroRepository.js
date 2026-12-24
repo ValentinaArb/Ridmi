@@ -1,6 +1,23 @@
 import { LibroModel } from "../models/libroModel.js";
 import { Repository } from "./repository.js";
 
+function normalizarCampo(campo) {
+    return {
+        $toLower: {
+            $trim: {
+                input: {
+                    $convert: {
+                        input: { $ifNull: [campo, ""] },
+                        to: "string",
+                        onError: "",
+                        onNull: ""
+                    }
+                }
+            }
+        }
+    };
+}
+
 export class LibroRepository extends Repository {
     constructor() {
         super(LibroModel);
@@ -30,13 +47,52 @@ export class LibroRepository extends Repository {
                 ]
             }
             : filtroNombreValido;
-        const [totalObjetos, documentos] = await Promise.all([
-            this.mongooseModel.countDocuments(filtro),
-            this.mongooseModel.find(filtro)
-                .sort({ nombre: 1, _id: 1 })
-                .skip((pagina - 1) * limitePorPagina)
-                .limit(limitePorPagina)
+        const nombreNormalizado = normalizarCampo("$nombre");
+        const autoraNormalizada = normalizarCampo("$autora");
+        const [resultado] = await this.mongooseModel.aggregate([
+            { $match: filtro },
+            {
+                $addFields: {
+                    _identidadCatalogo: {
+                        $cond: [
+                            {
+                                $and: [
+                                    { $gt: [{ $strLenCP: nombreNormalizado }, 0] },
+                                    { $gt: [{ $strLenCP: autoraNormalizada }, 0] }
+                                ]
+                            },
+                            {
+                                nombre: nombreNormalizado,
+                                autora: autoraNormalizada
+                            },
+                            { id: "$_id" }
+                        ]
+                    }
+                }
+            },
+            { $sort: { nombre: 1, _id: 1 } },
+            {
+                $group: {
+                    _id: "$_identidadCatalogo",
+                    documento: { $first: "$$ROOT" }
+                }
+            },
+            { $sort: { "documento.nombre": 1, "documento._id": 1 } },
+            {
+                $facet: {
+                    objetos: [
+                        { $skip: (pagina - 1) * limitePorPagina },
+                        { $limit: limitePorPagina },
+                        { $replaceRoot: { newRoot: "$documento" } },
+                        { $project: { _identidadCatalogo: 0 } }
+                    ],
+                    total: [{ $count: "cantidad" }]
+                }
+            }
         ]);
-        return { objetos: documentos, totalObjetos };
+        return {
+            objetos: resultado?.objetos ?? [],
+            totalObjetos: resultado?.total[0]?.cantidad ?? 0
+        };
     }
 }
